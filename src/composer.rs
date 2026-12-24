@@ -2939,6 +2939,20 @@ impl Nimbra {
         }
     }
 
+    /// Takes out of `view`'s list (`shown`: the account of rows that name none) the drafts
+    /// discarded or sent here, until a listing no longer has them. Only in Drafts: a reply's
+    /// draft has its conversation's id, which every other mailbox lists for its messages.
+    pub(super) fn leave_out_hidden_drafts(&self, view: View, shown: &str, mails: &mut Vec<Mail>) {
+        if self.hidden_drafts.is_empty() || view.base() != View::Drafts {
+            return;
+        }
+        mails.retain(|m| {
+            let account = m.account.clone().unwrap_or_else(|| shown.to_string());
+            m.id.clone()
+                .is_none_or(|id| !self.hidden_drafts.contains_key(&(id, account)))
+        });
+    }
+
     /// Hides (or shows again) a discarded draft's row in Drafts while its delete waits out
     /// the undo delay; the listing after the delete has it gone for good.
     pub(super) fn show_draft_row(
@@ -2963,6 +2977,11 @@ impl Nimbra {
         if moved {
             let total = if show { 1 } else { -1 };
             self.shift_counts(&account, &[("DRAFT".to_string(), 0, total)]);
+        }
+        // Only Drafts lists the draft's row: elsewhere the same id is its conversation's
+        // (a reply's draft), which stays (sent from Drafts, then the inbox opened).
+        if self.mailbox.base() != View::Drafts {
+            return;
         }
         let mut changed = false;
         for index in 0..self.mails.len() {
@@ -3062,6 +3081,7 @@ impl Nimbra {
             subject: out.subject.trim().to_string(),
             snippet: snippet.chars().take(200).collect(),
             timestamp_ms: chrono::Utc::now().timestamp_millis(),
+            received_ms: None,
             message_count: 1,
             unread: false,
             starred: false,
@@ -3120,12 +3140,18 @@ impl Nimbra {
         // Its row where it is listed now (on screen, or kept for a return): brought up to
         // date in place.
         let mut found = false;
-        for mail in self
+        let here = self.mailbox;
+        for (view, mail) in self
             .mails
             .iter_mut()
-            .chain(self.cache.values_mut().flatten())
-            .filter(|m| m.id.as_deref() == Some(id.as_str()))
-            .filter(|m| m.account.as_deref().unwrap_or(&shown) == account)
+            .map(|m| (here, m))
+            .chain(
+                self.cache
+                    .iter_mut()
+                    .flat_map(|(view, list)| list.iter_mut().map(|m| (*view, m))),
+            )
+            .filter(|(_, m)| m.id.as_deref() == Some(id.as_str()))
+            .filter(|(_, m)| m.account.as_deref().unwrap_or(&shown) == account)
         {
             mail.sender = row.sender.clone();
             // Gmail's row has its thread's subject ("Plan" for a reply "Re: Plan"), which its
@@ -3134,7 +3160,9 @@ impl Nimbra {
                 mail.subject = row.subject.clone();
             }
             mail.snippet = row.snippet.clone();
-            mail.timestamp_ms = row.timestamp_ms;
+            // The draft is its newest message: only Drafts and Sent list it by that.
+            mail.newest_ms = Some(row.timestamp_ms);
+            mail.timestamp_ms = mail::shown_ms(view, row.timestamp_ms, mail.received_ms);
             mail.refresh_time();
             if new {
                 mail.header = row.header.clone();
@@ -3484,6 +3512,13 @@ impl Nimbra {
         composer.draft_id = Some(draft.id);
         composer.quoted = draft.quoted;
         composer.quoted_html = quoted_html;
+        // A reply's draft answers its conversation, as the reply it was written as: sent,
+        // it shows there at once (`show_on_its_way`).
+        composer.answers = draft
+            .reply
+            .as_ref()
+            .filter(|r| !r.thread_id.is_empty())
+            .map(|r| (home.clone(), r.thread_id.clone()));
         composer.reply = draft.reply;
         self.pending_focus = Some(if composer.rich {
             self.editor_focus.clone()
@@ -3773,6 +3808,11 @@ impl Nimbra {
             .clone()
             .zip(composer.draft_id.clone())
             .filter(|_| ok);
+        // A new draft in a conversation whose last one went: its rows say Draft again.
+        if ok && let Some(thread) = composer.draft_thread() {
+            let thread = mail::thread_of_row(&thread).to_string();
+            self.sent_drafts.remove(&(thread, now_from.clone()));
+        }
         if let Some((old, new)) = &moved {
             self.redraft_row(&now_from, old, new, cx);
         }
@@ -3809,6 +3849,7 @@ impl Nimbra {
             (Some(_), Some(After::Schedule(at))) => {
                 if let Some(pos) = self.parked.iter().position(|(_, c)| c.serial == serial) {
                     let (_, composer) = self.parked.remove(pos);
+                    self.draft_kept(serial, composer.saved_messages.clone(), cx);
                     if let Some(draft_id) = composer.draft_id.clone() {
                         let subject = composer.subject.read(cx).text();
                         let item = Scheduled {
@@ -3834,6 +3875,7 @@ impl Nimbra {
             (Some(Parked::Closing), _) => {
                 if let Some(pos) = self.parked.iter().position(|(_, c)| c.serial == serial) {
                     let (_, composer) = self.parked.remove(pos);
+                    self.draft_kept(serial, composer.saved_messages.clone(), cx);
                     // Its made-up row stays until Drafts is listed again: Edit draft there
                     // brings this composer back.
                     if let Some((id, _)) = &made_up {
@@ -3945,6 +3987,8 @@ impl Nimbra {
         };
         // Back: its timer no longer finishes it.
         self.parked_due.remove(&serial);
+        // Open again, it is not shown in its conversation as sent or kept.
+        self.drop_on_its_way(serial, cx);
         // Back in the message window it was discarded in, while that is still open.
         if let Some(home) = self.parked[pos].1.discarded_in.take()
             && self.desk_at != Some(home)
@@ -4106,6 +4150,9 @@ impl Nimbra {
                 // account shown. Without one yet (just after launch), it waits parked and is
                 // saved once that account connects (`save_waiting_drafts`).
                 let connected = self.client_for(composer.account.as_deref()).is_some();
+                // A reply's draft shows in its conversation at once, not once it is saved
+                // and read again (`draft_kept`); gone again if the save fails.
+                self.show_on_its_way(&composer, true, cx);
                 self.parked.push((Parked::Closing, composer));
                 if connected {
                     self.save_composer(serial, false, cx);
@@ -4115,6 +4162,10 @@ impl Nimbra {
             // kept for Edit draft on that row until Drafts is listed again.
             OnClose::Show => {
                 let account = composer.account.clone();
+                // Left out of its conversation while it was open (`leave_out_own_drafts`).
+                let saved = composer.saved_messages.clone();
+                self.show_on_its_way(&composer, true, cx);
+                self.draft_kept(serial, saved, cx);
                 self.parked.push((Parked::Closing, composer));
                 self.show_in_drafts(serial, cx);
                 if let Some(pos) = self.parked.iter().position(|(_, c)| c.serial == serial) {

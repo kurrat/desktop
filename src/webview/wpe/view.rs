@@ -46,6 +46,27 @@ fn dark_surface() -> (f64, f64, f64) {
     (r as f64 / 255., g as f64 / 255., b as f64 / 255.)
 }
 
+/// Whether WebKit must draw the mail on the GPU: the processor draws everything else the
+/// same (`glue.c`), but flattens 3D (perspective, turns out of the page) and leaves out the
+/// blur of `backdrop-filter`. Only what is written as CSS counts, not the word "perspective"
+/// in a sentence; nor does `translateZ`, which moves nothing without a perspective.
+fn needs_gpu(html: &str) -> bool {
+    let html = html.to_ascii_lowercase();
+    [
+        "perspective:",
+        "perspective :",
+        "perspective(",
+        "rotate3d(",
+        "rotatex(",
+        "rotatey(",
+        "matrix3d(",
+        "preserve-3d",
+        "backdrop-filter",
+    ]
+    .iter()
+    .any(|css| html.contains(css))
+}
+
 /// The main thread's side of a view, shared with what draws it and its events (`super`).
 pub(super) struct Shared {
     id: u64,
@@ -58,6 +79,8 @@ pub(super) struct Shared {
     /// This view's mark, for the pages it darkens (`mark`).
     mark: String,
     darkened: Cell<bool>,
+    /// Whether its pages are drawn on the GPU (`needs_gpu`).
+    gpu: Cell<bool>,
     /// The scale (device pixels a point) and zoom last given.
     scale: Cell<f32>,
     zoom: Cell<f32>,
@@ -255,7 +278,7 @@ impl WpeView {
                 size: Cell::new((0, 0)),
             }));
             // SAFETY: WebKit's thread; the sink lives until the view is freed (`drop`).
-            let view = unsafe { (fns.nimbra_wpe_view_new)(sink.cast(), 1, 1, scale as f64) };
+            let view = unsafe { (fns.nimbra_wpe_view_new)(sink.cast(), 1, 1, scale as f64, 0) };
             if view.is_null() {
                 // SAFETY: made just above, handed to nothing.
                 drop(unsafe { Box::from_raw(sink) });
@@ -278,6 +301,7 @@ impl WpeView {
             account: RefCell::new(None),
             mark,
             darkened: Cell::new(false),
+            gpu: Cell::new(false),
             scale: Cell::new(scale),
             zoom: Cell::new(1.),
             given: Cell::new((1, 1)),
@@ -307,6 +331,7 @@ impl WpeView {
     pub fn show(&self, body: &str, images: bool, account: Option<&str>) {
         let s = &self.shared;
         s.account.replace(account.map(str::to_string));
+        self.draw_on_gpu(needs_gpu(body));
         self.load(&document_with(
             body,
             images,
@@ -317,7 +342,49 @@ impl WpeView {
     /// Loads a whole page made by the app as it is, with its own policy: the print page.
     pub fn show_page(&self, page: &str) {
         self.shared.account.replace(None);
+        self.draw_on_gpu(needs_gpu(page));
         self.load(page);
+    }
+
+    /// Has the next page drawn on the GPU, or not. WebKit settles that as it makes a view, so
+    /// when it changes another one like it takes its place, in the same web process.
+    fn draw_on_gpu(&self, gpu: bool) {
+        let s = &self.shared;
+        if s.gpu.replace(gpu) == gpu {
+            return;
+        }
+        s.blur();
+        let (id, visible) = (s.id, s.visible.get());
+        let (scale, zoom) = (s.scale.get() as f64, s.zoom.get() as f64);
+        let (width, height) = s.given.get();
+        let (r, g, b) = s.background();
+        let script = c_string(&dark_script(&s.mark));
+        run(move || {
+            let Some(fns) = fns() else {
+                return;
+            };
+            let Some((old, sink)) = MADE.with(|made| made.borrow().get(&id).copied()) else {
+                return;
+            };
+            // SAFETY: WebKit's thread; the old view and its sink are live (`with_events`). The
+            // new one takes over the sink, and no callback of the old reaches it once freed.
+            unsafe {
+                let gpu = c_int::from(gpu);
+                let view = (fns.nimbra_wpe_view_new)(sink.cast(), width, height, scale, gpu);
+                if view.is_null() {
+                    return;
+                }
+                (fns.nimbra_wpe_view_add_script)(view, script.as_ptr());
+                (fns.nimbra_wpe_view_set_background)(view, r, g, b);
+                (fns.nimbra_wpe_view_set_zoom)(view, zoom);
+                (fns.nimbra_wpe_view_set_visible)(view, c_int::from(visible));
+                (fns.nimbra_wpe_view_free)(old);
+                // Its loads and frames start over.
+                (*sink).loads.set(0);
+                (*sink).size.set((0, 0));
+                MADE.with(|made| made.borrow_mut().insert(id, (view, sink)));
+            }
+        });
     }
 
     fn load(&self, html: &str) {
@@ -516,11 +583,7 @@ impl WpeView {
     pub fn set_dark(&self, dark: bool, darken: bool) {
         let darkened = dark && darken;
         self.shared.darkened.set(darkened);
-        let (r, g, b) = if darkened {
-            dark_surface()
-        } else {
-            (1., 1., 1.)
-        };
+        let (r, g, b) = self.shared.background();
         on_view(self.shared.id, move |fns, view, _| {
             // SAFETY: a live view.
             unsafe {
@@ -683,6 +746,15 @@ impl WpeView {
 }
 
 impl Shared {
+    /// The colour under the page.
+    fn background(&self) -> (f64, f64, f64) {
+        if self.darkened.get() {
+            dark_surface()
+        } else {
+            (1., 1., 1.)
+        }
+    }
+
     fn send(&self, work: impl FnOnce(&'static super::Fns, loader::View) + Send + 'static) {
         on_view(self.id, move |fns, view, _| work(fns, view));
     }
@@ -838,6 +910,31 @@ mod tests {
     fn a_tall_email_is_shown_through_a_view_of_bounded_pixels() {
         assert_eq!(tallest(1.), TALLEST);
         assert!(tallest(4.) * 4. <= TALLEST_PIXELS);
+    }
+
+    #[test]
+    fn only_mail_with_3d_or_a_blurred_backdrop_is_drawn_on_the_gpu() {
+        for css in [
+            "perspective: 600px",
+            "-webkit-perspective :600px",
+            "transform: perspective(600px) scale(2)",
+            "transform:rotateX(60deg)",
+            "transform:ROTATEY(60deg)",
+            "transform:rotate3d(1,1,0,60deg)",
+            "transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)",
+            "transform-style:preserve-3d",
+            "-webkit-backdrop-filter:blur(4px)",
+        ] {
+            assert!(needs_gpu(&format!("<p style=\"{css}\">Sale</p>")), "{css}");
+        }
+        for html in [
+            "",
+            "<p>A new perspective (ours) on 3D-printing</p>",
+            "<p style=\"transform:rotate(3deg) translate3d(0,0,0) translateZ(0);filter:blur(1px)\">Sale</p>",
+            "<style>@keyframes a{to{opacity:0}} p{animation:a 1s infinite}</style><p>Sale</p>",
+        ] {
+            assert!(!needs_gpu(html), "{html}");
+        }
     }
 
     #[test]

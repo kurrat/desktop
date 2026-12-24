@@ -6,6 +6,16 @@
 
 - **Four more color sets.** Catppuccin, Tokyo Night, Gruvbox and Rosé Pine join Settings › Appearance › Colors, each with a light and a dark version, and Custom can start from any of them. Thanks, [MDrueke](https://github.com/MDrueke).
 
+### Changed
+
+- **Emails take less memory and processor time on Linux.** An open email now uses about 25 to 35 MB less memory, and more than that on a computer without a graphics card. An email with a moving animation no longer keeps the processor busy.
+- Linux: Nimbra opens a little faster, and uses less memory until you open or write your first email.
+- **Nimbra opens a little sooner on Linux.** It now reads the system's fonts and checks the sandbox that emails are shown in while the window is being made, instead of before it. If that check hangs, the window no longer waits for it.
+- **Nimbra starts faster on Linux and uses less memory.** With a graphics card that supports Vulkan, your mail shows a little sooner, Settings and address suggestions open more quickly, and Nimbra takes less of the computer's and the graphics card's memory.
+- **Nimbra opens a little faster on Linux.** It read the installed font files several times before showing the window, and now reads each one once. The more fonts you have, the more it saves.
+- **Nimbra rests when nothing moves on X11.** On Linux with X11 or XWayland, an open window woke the computer at every refresh of the screen, 60 times a second or more, even with nothing to draw. It now waits until something changes, which saves battery, and what you type shows a little sooner.
+- **Replying no longer moves a conversation up the inbox.** It keeps its place, at the time of the last email you received, and moves up when a new one comes in. Sent, Drafts and All Mail still go by the newest message, yours included. Thanks, [kwinchester531](https://github.com/kwinchester531).
+
 ### Fixed
 
 - **An API key goes only to the service it was saved for.** With Another service in Settings › AI, the saved key was sent to any address typed after it, or set by a restored settings backup. It now stays with its own service, Settings says which one that is, and Nimbra asks again before mail goes to another. Thanks, [corentinclichy](https://github.com/corentinclichy).
@@ -14,6 +24,16 @@
 - **A draft can't stop the message editor.** Some HTML quoted in a draft kept the editor from working, or opened the draft empty. Thanks, [corentinclichy](https://github.com/corentinclichy).
 - **Undo of a move puts the email back in the inbox only.** It could stay in the folder as well, on servers without an Archive folder, or go back to a folder it had been in before. Thanks, [kurrat](https://github.com/kurrat).
 - **An assistant's edit keeps the quoted email as it was.** When an assistant changed a reply or forward it had drafted, the quoted email lost its links, formatting and pictures. Thanks, [huwan](https://github.com/huwan).
+- **All inboxes opens with every account's mail.** With several accounts, Nimbra opened All inboxes with one account's emails, and the others came in only after their servers had answered, or not at all offline. The emails saved on your computer now show straight away for every account, and offline you can scroll on through them.
+- **An email's text no longer waits for a slow picture.** On Linux, an email with a picture that was slow to arrive stayed blank for a moment although its text was ready. The text now shows as soon as it is laid out, and the pictures follow.
+- **A draft shows its own sender's picture.** In Drafts, a reply you were writing had the picture of the person you were answering beside your name. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **Emails you opened stay open in a conversation with a draft.** When something new came in, every message you had opened folded again. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **A reply's words show as soon as you send it.** Its place in the conversation was blank for a moment while it loaded. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **A reply sent from Drafts stays in its conversation.** The reply could disappear for a while after sending, its draft could show again, and the conversation could leave the inbox. The draft now also leaves Drafts as soon as the reply is sent. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **The Drafts count drops as soon as a reply is sent.** For a reply written in its conversation, it took several seconds on IMAP accounts. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **The Draft tag goes once the draft is sent.** Back in the inbox, the conversation could still say Draft. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **A reply you close shows in its conversation at once.** Its draft took ten seconds or more to appear there on a slow server. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **Drafts on a slow connection are saved, once.** On IMAP and Microsoft accounts, a draft the server had stored could be reported as not saved, and saving it again left two copies. Thanks, [kwinchester531](https://github.com/kwinchester531).
 
 ## [0.1.85] - 2026-12-24
 

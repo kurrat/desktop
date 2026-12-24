@@ -4112,10 +4112,12 @@ impl Nimbra {
 
     /// Whether row `m` says its conversation has a draft (`tally::drafts_in`), whoever saved
     /// it: here, an assistant or another mail app. Not in Drafts and Scheduled, where each
-    /// row is one, nor for a reply on its way, whose draft the server still lists.
+    /// row is one, nor for a reply on its way or sent, whose draft the server or a row kept
+    /// from before still lists.
     pub(super) fn holds_draft(&self, m: &Mail) -> bool {
         !matches!(self.mailbox.base(), View::Drafts | View::Scheduled)
-            && crate::tally::drafts_in(&m.message_labels, m.listed_in) > self.drafts_on_their_way(m)
+            && crate::tally::drafts_in(&m.message_labels, m.listed_in)
+                > self.drafts_on_their_way(m).max(self.draft_went(m).into())
     }
 
     /// Row `m` in words, as a screen reader says it: how it stands (unread, starred,

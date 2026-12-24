@@ -542,8 +542,8 @@ pub fn capitals_below_middle(ascent: f32, descent: f32, cap_height: f32, units: 
     (ascent - descent.abs() - cap_height) / 2. / units
 }
 
-/// Reads where Geist SemiBold's capitals sit in their line, for `avatar`. Once, after the
-/// bundled fonts are added.
+/// Reads where Geist SemiBold's capitals sit in their line, for `avatar`. After the bundled
+/// fonts are added, as the main window opens.
 pub fn measure_capitals(cx: &gpui::App) {
     let text = cx.text_system();
     let font = text.resolve_font(&gpui::Font {

@@ -816,6 +816,12 @@ fn main() {
     update::remove_replaced();
     // Reads the account's sign-in and mail while the app and its window start.
     app::prefetch();
+    // Whether WebKit's sandbox runs here, tried while the window is made: the first web view
+    // waits for the answer.
+    #[cfg(target_os = "linux")]
+    let _ = std::thread::Builder::new()
+        .name("nimbra-sandbox".into())
+        .spawn(webview::wpe::chosen);
     // Assistants, if the user turned them on (`mcp`): their own thread.
     mcp::start_if_on();
     // The desktop widgets ask the running app what to show.
@@ -870,8 +876,6 @@ fn main() {
                 ),
             ])
             .expect("bundled fonts should load");
-        // Where Geist's capitals sit in a line, so avatars centre their initials.
-        crate::ui::measure_capitals(cx);
 
         // Arrows and the like go to a web view that has the keyboard, not through GPUI.
         webkeys::install();
@@ -1016,6 +1020,9 @@ pub(crate) fn open_main_window(cx: &mut App, app: Option<gpui::Entity<Nimbra>>) 
                 )
             },
             |window, cx| {
+                // Where Geist's capitals sit in a line, so avatars centre their initials. Not
+                // before the window is made: it waits for the system's fonts (Linux).
+                crate::ui::measure_capitals(cx);
                 blur::apply(window, crate::ui::sidebar_blur());
                 // The desktop switching between light and dark (macOS tells the app
                 // through AppKit, `integration`).

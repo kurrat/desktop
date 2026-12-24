@@ -480,6 +480,17 @@ impl Nimbra {
                     if serial.is_some_and(|serial| this.show_sent(serial, cx)) {
                         saying.set(true);
                     }
+                    // Its copy may be listed before it is found in Sent (Gmail files it as
+                    // it takes it): it gives way to it from now.
+                    if let Some(serial) = serial {
+                        this.on_its_way_taken(serial, cx);
+                        // Its draft goes from Drafts now, not once its copy is in Sent too.
+                        if let Some(at) = this.parked.iter().position(|(_, c)| c.serial == serial) {
+                            let composer = this.parked.remove(at);
+                            this.sent_from_draft(&composer.1, cx);
+                            this.parked.insert(at, composer);
+                        }
+                    }
                 })
                 .ok();
             }
@@ -625,6 +636,29 @@ impl Nimbra {
         }
     }
 
+    /// `composer`'s message went: sent from a draft, the draft is out of Drafts, as is its
+    /// count. Again changes nothing.
+    pub(super) fn sent_from_draft(&mut self, composer: &Composer, cx: &mut Context<Self>) {
+        if composer.draft_id.is_none() {
+            return;
+        }
+        // Its Drafts row: the one it was opened from or shown as, else the conversation it
+        // was saved in (a reply written in its conversation, listed in Drafts by its id).
+        let Some(id) = composer
+            .listed_as
+            .clone()
+            .or_else(|| composer.saved_thread.clone())
+        else {
+            return;
+        };
+        let account = composer.account.clone();
+        self.show_draft_row(account.clone(), &id, false, cx);
+        let account = account.unwrap_or_else(|| self.account_id.clone());
+        if let Some(deleted) = self.hidden_drafts.get_mut(&(id, account)) {
+            *deleted = true;
+        }
+    }
+
     /// Gmail answered a send, or could not be reached. Its account may not be the one
     /// shown, and may not have been when it was sent.
     fn send_ended(
@@ -652,17 +686,30 @@ impl Nimbra {
                     answered = composer.answers.clone();
                     conversation = composer.draft_thread();
                     had_draft = composer.draft_id.is_some();
-                    // Sent from a draft: it is out of Drafts, as is its count.
-                    if composer.draft_id.is_some()
-                        && let Some(id) = composer.listed_as.clone()
-                    {
-                        let account = composer.account.clone();
-                        self.show_draft_row(account.clone(), &id, false, cx);
-                        let account = account.unwrap_or_else(|| self.account_id.clone());
-                        if let Some(deleted) = self.hidden_drafts.get_mut(&(id, account)) {
-                            *deleted = true;
-                        }
+                    // Its conversation's rows kept from before say Draft no more, for as
+                    // long as one may still be shown before it is listed again.
+                    if had_draft {
+                        let answers = answered.as_ref().map(|(_, thread)| thread.clone());
+                        let went: Vec<ThreadKey> = conversation
+                            .iter()
+                            .cloned()
+                            .chain(answers)
+                            .map(|t| (mail::thread_of_row(&t).to_string(), job.account.clone()))
+                            .collect();
+                        self.sent_drafts.extend(went.iter().cloned());
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(ON_ITS_WAY_FOR).await;
+                            this.update(cx, |this, cx| {
+                                for key in &went {
+                                    this.sent_drafts.remove(key);
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                        .detach();
                     }
+                    self.sent_from_draft(&composer, cx);
                 }
                 // A count asked for while it was on its way may still have its draft, and
                 // one asked for as it went can too: asked again once the server caught up.
@@ -1532,7 +1579,7 @@ impl Nimbra {
             return;
         };
         self.composer_gone(cx);
-        self.show_on_its_way(&composer, cx);
+        self.show_on_its_way(&composer, false, cx);
         self.sends.push(job.clone());
         cx.background_executor()
             .spawn(async move { job.keep_asking() })
@@ -1570,6 +1617,12 @@ pub(super) struct OnItsWay {
     sent: bool,
     /// Its draft was saved, and is listed in the conversation until it has gone.
     drafted: bool,
+    /// A reply closed to keep, not sent: it shows as its draft until the conversation lists
+    /// the one saved (`sent`: saved, by key or Message-ID among `drafts`).
+    draft: bool,
+    /// The drafts it was saved as, by key or Message-ID (`leave_out_own_drafts`): left out
+    /// while this shows in their place, as one may still be listed once it went.
+    drafts: Vec<String>,
 }
 
 /// What a message on its way is known by among a conversation's (`OnItsWay`): its
@@ -1586,7 +1639,7 @@ pub(super) const ON_ITS_WAY_FOR: Duration = Duration::from_secs(5 * 60);
 const SENT_COPIES: usize = 20;
 
 /// Whether `header` is a reply on its way's (`OnItsWay`), shown only in this run.
-fn on_its_way(header: &Header) -> bool {
+pub(super) fn on_its_way(header: &Header) -> bool {
     header.message_id.starts_with(ON_ITS_WAY)
 }
 
@@ -1666,8 +1719,14 @@ fn person(text: &str) -> mail::Person {
 }
 
 impl Nimbra {
-    /// Shows the reply `composer` has just sent in the conversation it answers.
-    fn show_on_its_way(&mut self, composer: &Composer, cx: &mut Context<Self>) {
+    /// Shows the reply `composer` has just sent in the conversation it answers, or, `draft`,
+    /// the draft it was just closed to keep.
+    pub(super) fn show_on_its_way(
+        &mut self,
+        composer: &Composer,
+        draft: bool,
+        cx: &mut Context<Self>,
+    ) {
         // Only a reply: a forward goes to others, often in a conversation of its own.
         let Some((account, thread)) = composer
             .answers
@@ -1706,7 +1765,13 @@ impl Nimbra {
         let message = Earlier {
             sender: from.label().to_string(),
             snippet: paragraphs.join(" ").chars().take(200).collect(),
-            blocks: crate::rich::from_text(paragraphs),
+            // As its email shows it (links and all), drawn while that loads (`message_text`).
+            blocks: match out.html.as_deref() {
+                Some(html) => crate::rich::from_html(
+                    &crate::quoted::split(html).map_or_else(|| html.to_string(), |(own, _)| own),
+                ),
+                None => crate::rich::from_text(paragraphs),
+            },
             expanded: true,
             header: Header {
                 message_id: format!("{ON_ITS_WAY}{}", composer.serial),
@@ -1716,27 +1781,73 @@ impl Nimbra {
                 date_ms: now_ms(),
                 attachments: composer.kept.clone(),
                 own_copy: true,
+                draft,
                 ..Default::default()
             },
             html: out.html.map(Into::into),
         };
-        let before = self
-            .row_of(&thread, &account)
-            .map(|row| {
-                let messages = self.mails[row].messages();
-                messages.into_iter().map(|e| e.header.key).collect()
+        // As it is listed here, or kept for a return (sent from Drafts).
+        let shown = self.account_id.clone();
+        let messages = self
+            .mails
+            .iter()
+            .chain(self.cache.values().flatten())
+            .find(|m| {
+                m.loaded
+                    && m.id.as_deref() == Some(thread.as_str())
+                    && m.account.as_deref().unwrap_or(&shown) == account
             })
+            .map(|m| m.messages())
             .unwrap_or_default();
+        // A draft is not among `before`: Gmail sends its message as it is, by the same key.
+        // Nor is what this shows in place of (the draft it was closed to keep before).
+        let (drafts, sent): (Vec<_>, Vec<_>) = messages
+            .into_iter()
+            .filter(|e| !on_its_way(&e.header))
+            .partition(|e| e.header.draft);
+        // Saved here, and the one it was opened from (Drafts), as the conversation lists it.
+        let opened = composer
+            .draft_id
+            .as_ref()
+            .and_then(|_| drafts.into_iter().max_by_key(|e| e.header.date_ms))
+            .map(|e| e.header.key);
+        let drafts = composer
+            .saved_messages
+            .iter()
+            .cloned()
+            .chain(opened)
+            .collect();
+        // In place of the draft shown for it before; sent, of every one shown so far.
+        self.on_its_way.retain(|w| {
+            !(w.draft
+                && (w.serial == composer.serial
+                    || !draft && w.account == account && w.thread == thread))
+        });
         self.on_its_way.push(OnItsWay {
             account: account.clone(),
             thread: thread.clone(),
             serial: composer.serial,
             message,
-            before,
+            before: sent.into_iter().map(|e| e.header.key).collect(),
             sent: false,
-            drafted: composer.draft_id.is_some() || composer.saving,
+            drafted: !draft && (composer.draft_id.is_some() || composer.saving),
+            draft,
+            drafts,
         });
         self.refill_on_its_way(&account, &thread, cx);
+    }
+
+    /// Whether a draft of the conversation row `m` is of was sent here, though the row may
+    /// still list it (`sent_drafts`).
+    pub(super) fn draft_went(&self, m: &Mail) -> bool {
+        !self.sent_drafts.is_empty()
+            && m.id.as_deref().is_some_and(|id| {
+                let key = (
+                    mail::thread_of_row(id).to_string(),
+                    self.account_of(m).to_string(),
+                );
+                self.sent_drafts.contains(&key)
+            })
     }
 
     /// How many drafts of the conversation row `m` is of are on their way, sent.
@@ -1757,7 +1868,43 @@ impl Nimbra {
         going.any(|w| w.account == account && w.thread == thread)
     }
 
-    /// Takes the reply `serial` sent back out of its conversation: undone, or not sent.
+    /// Lays out `account`'s conversation `thread` again when a reply is on its way to it:
+    /// after it was filled from elsewhere than `load_body`'s fetch (the mail kept here, a
+    /// read ahead), which knows nothing of it.
+    pub(super) fn refill_if_on_its_way(
+        &mut self,
+        account: &str,
+        thread: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .on_its_way
+            .iter()
+            .any(|w| w.account == account && w.thread == thread)
+        {
+            self.refill_on_its_way(account, thread, cx);
+        }
+    }
+
+    /// The draft `serial` was closed to keep is saved (as `drafts`): shown until its
+    /// conversation, read again now, lists it, and at most `ON_ITS_WAY_FOR`.
+    pub(super) fn draft_kept(&mut self, serial: u64, drafts: Vec<String>, cx: &mut Context<Self>) {
+        let Some(w) = self
+            .on_its_way
+            .iter_mut()
+            .find(|w| w.serial == serial && w.draft)
+        else {
+            return;
+        };
+        w.drafts = drafts;
+        let account = w.account.clone();
+        if let Some(thread) = self.on_its_way_sent(serial, cx) {
+            self.reload_sent_in(&account, &thread, cx);
+        }
+    }
+
+    /// Takes the reply `serial` sent back out of its conversation: undone, or not sent (or
+    /// its draft: not saved, or open again).
     pub(super) fn drop_on_its_way(&mut self, serial: u64, cx: &mut Context<Self>) {
         let Some(at) = self.on_its_way.iter().position(|w| w.serial == serial) else {
             return;
@@ -1837,14 +1984,33 @@ impl Nimbra {
         thread: &str,
         messages: &mut Vec<mail::Message>,
     ) {
+        // Not the one a reply closed to keep was saved as: that takes its place, below.
+        let sent_from = |m: &mail::Message| {
+            m.draft
+                && self.on_its_way.iter().any(|w| {
+                    !(w.draft && w.sent)
+                        && w.account == account
+                        && w.thread == thread
+                        && (w.drafts.contains(&m.key) || w.drafts.contains(&m.message_id))
+                })
+        };
+        messages.retain(|m| !sent_from(m));
         let sent_copies = &mut self.sent_copies;
         self.on_its_way.retain(|w| {
             if w.account != account || w.thread != thread || !w.sent {
                 return true;
             }
+            if w.draft {
+                let saved = |m: &&mail::Message| {
+                    m.draft && (w.drafts.contains(&m.key) || w.drafts.contains(&m.message_id))
+                };
+                return !messages.iter().any(|m| saved(&m));
+            }
             let header = &w.message.header;
+            // A draft still listed once it went is never its copy.
             let Some(copy) = messages.iter().find(|m| {
                 !m.key.is_empty()
+                    && !m.draft
                     && !w.before.contains(&m.key)
                     && (m.own_copy || m.from.address.eq_ignore_ascii_case(&header.from.address))
             }) else {
@@ -1865,13 +2031,26 @@ impl Nimbra {
         messages.sort_by_key(|m| m.timestamp_ms);
     }
 
+    /// The server took the reply `serial`, which is still being looked for in Sent: a copy
+    /// of it its conversation already lists takes its place now.
+    fn on_its_way_taken(&mut self, serial: u64, cx: &mut Context<Self>) {
+        let Some(w) = self.on_its_way.iter().find(|w| w.serial == serial) else {
+            return;
+        };
+        let (account, thread) = (w.account.clone(), w.thread.clone());
+        self.on_its_way_sent(serial, cx);
+        self.refill_on_its_way(&account, &thread, cx);
+    }
+
     /// The reply `serial` was taken by the server: its own copy is looked for in its
     /// conversation from now, and it goes by itself after `ON_ITS_WAY_FOR`. The conversation
     /// it is in, to read again.
     fn on_its_way_sent(&mut self, serial: u64, cx: &mut Context<Self>) -> Option<String> {
         let w = self.on_its_way.iter_mut().find(|w| w.serial == serial)?;
-        w.sent = true;
         let thread = w.thread.clone();
+        if std::mem::replace(&mut w.sent, true) {
+            return Some(thread);
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ON_ITS_WAY_FOR).await;
             this.update(cx, |this, cx| this.drop_on_its_way(serial, cx))

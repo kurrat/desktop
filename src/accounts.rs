@@ -560,13 +560,7 @@ impl Nimbra {
             |m| m.account.clone().unwrap_or_else(|| id.clone()),
             |a| spaces::in_shown_space(&self.settings, a),
         );
-        if !self.hidden_drafts.is_empty() {
-            mails.retain(|m| {
-                let account = m.account.clone().unwrap_or_else(|| id.clone());
-                m.id.clone()
-                    .is_none_or(|thread| !self.hidden_drafts.contains_key(&(thread, account)))
-            });
-        }
+        self.leave_out_hidden_drafts(mailbox, &id, &mut mails);
         self.cache.insert(mailbox, mails.clone());
         let (mails, overlap) = self.deduplicate_rows(mailbox, mails);
         if mailbox == View::ALL_INBOXES {
@@ -1758,7 +1752,8 @@ impl Nimbra {
         }
         // Discarded drafts stay hidden while their delete is on its way, and until the
         // listing no longer has them.
-        if !self.hidden_drafts.is_empty() {
+        // Only in Drafts: a reply's draft has its conversation's id (`leave_out_hidden_drafts`).
+        if !self.hidden_drafts.is_empty() && self.mailbox.base() == View::Drafts {
             let mut listed = std::collections::HashSet::new();
             for (i, mail) in self.mails.iter().enumerate() {
                 let Some(id) = mail.id.clone() else {

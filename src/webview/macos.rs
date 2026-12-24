@@ -134,7 +134,8 @@ impl HtmlView {
             }
         };
         let builder = builder
-            .with_html(document("", false))
+            // Not `document`: its height would be taken for the email's (`super::MEASURE`).
+            .with_html("<!doctype html>")
             .with_navigation_handler({
                 let follow = follow.clone();
                 move |link| {

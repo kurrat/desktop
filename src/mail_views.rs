@@ -248,10 +248,11 @@ pub struct Slot {
     placed: Cell<bool>,
     /// The latest message's: it does not open to its height, it is there.
     latest: Cell<bool>,
-    /// When it was made, for how long it may keep the reader waiting (`waiting`).
+    /// When it was made, for how long its page's process has lived (`STEADY_LIFE`).
     made: std::time::Instant,
-    /// When its height was last asked for while it has none (`measure_waiting`).
-    asked: Cell<Option<std::time::Instant>>,
+    /// When it was made, or opened with no height yet, for how long it may keep the reader
+    /// waiting (`waiting`).
+    waited_since: Cell<std::time::Instant>,
     /// The zoom its height was measured at.
     zoom: Cell<f32>,
     /// Shown as its message is open (`Wanted::open`).
@@ -445,13 +446,16 @@ impl Slot {
     /// Its page is still loading or being measured, for a while at most: one that never
     /// answers does not keep the reader waiting.
     pub fn waiting(&self) -> bool {
-        !self.gave_up.get() && self.height.get() <= 0. && self.made.elapsed() < LONGEST
+        !self.gave_up.get()
+            && self.height.get() <= 0.
+            && self.waited_since.get().elapsed() < LONGEST
     }
 
     /// Its email could not be shown: its page never answered in time, or its process
     /// kept going. The reader offers to try again (`retry`).
     pub fn failed(&self) -> bool {
-        self.gave_up.get() || (self.height.get() <= 0. && self.made.elapsed() >= LONGEST)
+        self.gave_up.get()
+            || (self.height.get() <= 0. && self.waited_since.get().elapsed() >= LONGEST)
     }
 
     /// Makes its view again, from nothing, at the owner's next frame.
@@ -783,7 +787,7 @@ impl MailViews {
                         placed: Cell::new(false),
                         latest: Cell::new(latest),
                         made: std::time::Instant::now(),
-                        asked: Cell::new(None),
+                        waited_since: Cell::new(std::time::Instant::now()),
                         zoom: Cell::new(zoom),
                         open: Cell::new(open),
                         loaded: Cell::new(false),
@@ -823,7 +827,11 @@ impl MailViews {
                     slot
                 }
             };
-            slot.open.set(open);
+            // Loaded ahead, it has no height while its pictures are on their way: the reader
+            // waits for it only from now.
+            if !slot.open.replace(open) && open && slot.height.get() <= 0. {
+                slot.waited_since.set(std::time::Instant::now());
+            }
             // Left blank (`RESTARTS`): nothing is loaded or shown until it is tried again.
             if slot.gave_up.get() {
                 slot.view.set_visible(false);
@@ -1095,22 +1103,16 @@ impl MailViews {
         }
     }
 
-    /// Asks the shown emails that have no height yet for one, every so often (each frame
-    /// asks; this keeps it to `EVERY`), so they show as soon as their text is laid out.
+    /// Asks the shown emails that have no height yet for one, each frame, so they show as
+    /// soon as their text is laid out. Until then the answer costs nothing (`MEASURE`).
     pub fn measure_waiting(&self) {
-        const EVERY: std::time::Duration = std::time::Duration::from_millis(50);
         if !self.shown {
             return;
         }
         for slot in self.slots.values() {
-            if slot.height.get() > 0.
-                || !slot.placed.get()
-                || slot.asked.get().is_some_and(|at| at.elapsed() < EVERY)
-            {
-                continue;
+            if slot.height.get() <= 0. && slot.placed.get() {
+                slot.measure_early();
             }
-            slot.asked.set(Some(std::time::Instant::now()));
-            slot.measure_early();
         }
     }
 

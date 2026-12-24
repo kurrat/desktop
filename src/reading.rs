@@ -1173,7 +1173,9 @@ impl Nimbra {
         // on its way, it leaves the others as they are.
         let messages = held.messages();
         let draft = self.mailbox.base() == View::Drafts
-            || messages.iter().any(|m| m.header.draft)
+            || messages
+                .iter()
+                .any(|m| m.header.draft && !super::outgoing::on_its_way(&m.header))
             || (crate::data::has_draft(held) || crate::data::has_draft(now))
                 && !self.answered_here(&self.thread_key(now), &messages);
         (!draft).then(|| crate::data::with_messages_of(held, now))?
@@ -1210,8 +1212,18 @@ impl Nimbra {
     pub(super) fn with_held<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
         let row = self.selected;
         let Some(shown) = self.held_open() else {
-            // Read again, or another conversation is open.
-            self.held = None;
+            // Read again, or another conversation is open. One only not shown (a draft in
+            // it) is kept until read again: which messages were open (`open_messages`).
+            let waits = self.mails.get(row).is_some_and(|now| {
+                !now.loaded
+                    && self
+                        .held
+                        .as_ref()
+                        .is_some_and(|held| self.thread_key(held) == self.thread_key(now))
+            });
+            if !waits {
+                self.held = None;
+            }
             return draw(self);
         };
         let now = std::mem::replace(&mut self.mails[row], shown);
@@ -4192,21 +4204,20 @@ impl Nimbra {
                     })
                     // The latest message's own sender, as the others', not the row's: a
                     // reply drafted in the conversation makes the row's yours until the next
-                    // check, also once the draft is discarded. Drafts lists your own, and a
-                    // message not read yet has no sender of its own.
+                    // check, also once the draft is discarded, and in Drafts the row names
+                    // the draft's recipient. A message not read yet has no sender of its own.
                     .child({
-                        let face =
-                            if index == 0 && (self.in_drafts() || header.from.address.is_empty()) {
-                                self.sender_avatar(mail, self.in_drafts(), 28.)
-                            } else {
-                                self.face_held(
-                                    &header.from.address,
-                                    super::pictures::held(header.own_copy, header.authenticity),
-                                    tone,
-                                    &initials,
-                                    28.,
-                                )
-                            };
+                        let face = if index == 0 && header.from.address.is_empty() {
+                            self.sender_avatar(mail, self.in_drafts(), 28.)
+                        } else {
+                            self.face_held(
+                                &header.from.address,
+                                super::pictures::held(header.own_copy, header.authenticity),
+                                tone,
+                                &initials,
+                                28.,
+                            )
+                        };
                         // Initials: a click picks their colour (`Menu::AvatarColor`).
                         let menu = Menu::AvatarColor(index);
                         div()
@@ -6300,6 +6311,27 @@ impl Nimbra {
         let shown = self.history_shown.contains(&key);
         // Its email's page dark, as the frame under it shows until it has painted.
         let darkened = self.darkens_mail() && !self.light_shown.contains(&key);
+        // A reply just sent: its words at once, while its email's new view loads, rather
+        // than a blank where the composer was.
+        let sent_now = slot
+            .as_ref()
+            .filter(|slot| slot.waiting() && super::outgoing::on_its_way(header))
+            .map(|_| {
+                let account = self.account_of(m);
+                self.message_body(
+                    t,
+                    blocks,
+                    index * BLOCK_IDS,
+                    conv.selectable,
+                    account,
+                    m,
+                    header,
+                    &thread,
+                    cx,
+                )
+                .mt(dp(FOLD_LINE_PAD + ORIGINAL_GAP))
+                .px(dp(ORIGINAL_SIDE))
+            });
         let frame = |slot: std::rc::Rc<crate::mail_views::Slot>, gaps, line| {
             // Its Try again, when its page never drew: a stop for the keyboard.
             let retry = slot
@@ -6418,6 +6450,7 @@ impl Nimbra {
                 let own_links =
                     self.page_link_stops(&slot, ("email-link", index), !own_read, m, cx);
                 let own = frame(slot, (gaps.0, if has { 0. } else { gaps.1 }), true);
+                let own = own.children(sent_now);
                 let own = match found {
                     Some(y) => own.relative().child(self.found_mark(y)),
                     None => own,
@@ -7777,7 +7810,9 @@ pub(super) fn email_frame(
                         if slot.measure_again() {
                             window.request_animation_frame();
                         }
-                        if opening || has_under || letting_go {
+                        // While it has no height too: each frame asks for it
+                        // (`MailViews::measure_waiting`), or finds it has failed.
+                        if opening || has_under || letting_go || slot.waiting() {
                             window.request_animation_frame();
                         }
                         // Its picture is drawn from this frame; the view steps aside

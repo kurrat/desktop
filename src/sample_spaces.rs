@@ -268,6 +268,7 @@ impl Nimbra {
             subject: row.subject.clone(),
             snippet: row.snippet.clone(),
             timestamp_ms: row.timestamp_ms,
+            received_ms: None,
             message_count: 1,
             unread: true,
             starred: false,
