@@ -4441,6 +4441,9 @@ impl Nimbra {
             return;
         }
         eprintln!("nimbra: {error}");
+        // This one takes its place, and goes once the mailbox loads though it may say the
+        // same (`fail_change` keeps its own).
+        self.must_show = None;
         if let Some(out) = error.downcast_ref::<mail::SignedOut>()
             && !self.shown_signed_out(&error)
         {
