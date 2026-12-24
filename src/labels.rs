@@ -1084,7 +1084,7 @@ impl Nimbra {
                 if !this.came_back(going, result.as_ref().err(), cx)
                     && let Err(error) = result
                 {
-                    this.fail(error, cx);
+                    this.fail_change(error, cx);
                 }
             })
             .ok();
@@ -2242,7 +2242,7 @@ impl Nimbra {
                     this.notice = Some(t!("labels-leaving-offline"));
                     cx.notify();
                 } else {
-                    this.fail(error, cx);
+                    this.fail_change(error, cx);
                 }
             })
             .ok();
@@ -2313,7 +2313,7 @@ impl Nimbra {
                 if !this.came_back(going, result.as_ref().err(), cx)
                     && let Err(error) = result
                 {
-                    this.fail(error, cx);
+                    this.fail_change(error, cx);
                 }
             })
             .ok();

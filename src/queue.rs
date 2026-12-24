@@ -1600,6 +1600,7 @@ impl Nimbra {
             self.relabel_kept(account, id, undo);
         }
         if removed {
+            self.unreflect(account, id, change);
             let Some(row) = self.row_of(id, account) else {
                 return;
             };
