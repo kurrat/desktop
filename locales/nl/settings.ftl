@@ -965,3 +965,7 @@ settings-note-color-detail = Voor notities in de lijst en in geopende e-mails.
 settings-attachment-reminder = Bijlageherinnering
 settings-attachment-reminder-detail = Vraagt voor het verzenden of je een bijlage noemt maar er geen hebt.
 settings-compose-in-window = Nieuwe berichten en antwoorden in een nieuw venster openen
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Snelle acties
+settings-quick-actions-detail = Meerdere stappen met één toets, zoals markeren als gelezen, een tag toevoegen en verplaatsen.

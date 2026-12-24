@@ -223,6 +223,9 @@ mod place_tests;
 #[path = "pull_tests.rs"]
 mod pull_tests;
 #[cfg(test)]
+#[path = "quick_tests.rs"]
+mod quick_tests;
+#[cfg(test)]
 #[path = "reader_keys_tests.rs"]
 mod reader_keys_tests;
 #[cfg(test)]
@@ -259,6 +262,8 @@ mod panes;
 
 #[path = "pictures.rs"]
 mod pictures;
+#[path = "quick_run.rs"]
+mod quick_run;
 #[path = "row_people.rs"]
 mod row_people;
 
@@ -1609,6 +1614,13 @@ pub struct Nimbra {
     /// Threads snoozed from a mailbox that keeps listing them (All Mail, Starred, a label,
     /// search results): what Undo puts back, as `Z` would for a row taken out.
     undo_in_place: Option<Vec<threads::InPlace>>,
+    /// What the last quick action changed, for Undo (`quick_run`).
+    undo_quick: Option<quick_run::UndoQuick>,
+    /// The same for those before it whose rows Undo can still bring back.
+    quick_behind: Vec<quick_run::UndoQuick>,
+    /// Conversations a quick action could not put in their folder, and why: they do not
+    /// leave the inbox (`start_steps`).
+    unfiled: HashMap<ThreadKey, anyhow::Error>,
     /// A message deleted alone from its conversation (its own ⋯), for Undo: the thread
     /// and the message's key.
     undo_message: Option<(ThreadKey, String)>,
@@ -2522,6 +2534,9 @@ impl Nimbra {
             waking: HashSet::new(),
             wake_failures: HashMap::new(),
             undo_in_place: None,
+            undo_quick: None,
+            quick_behind: Vec::new(),
+            unfiled: HashMap::new(),
             undo_message: None,
             undo_nested: None,
             dragged_label: None,
@@ -6235,6 +6250,13 @@ impl Nimbra {
                     cx.propagate();
                 }
             }))
+            .on_action(
+                cx.listener(|this, run: &crate::quick_actions::RunQuickAction, _, cx| {
+                    if !this.palette && this.aim(cx) {
+                        this.run_quick_action(&run.0, cx)
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &NextSpace, _, cx| this.step_space(1, cx)))
             .on_action(cx.listener(|this, _: &PrevSpace, _, cx| this.step_space(-1, cx)))
             // A click anywhere but the sidebar gives the keys back to the list.

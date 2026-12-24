@@ -981,3 +981,7 @@ settings-note-color-detail = Luettelon ja avattujen sähköpostien muistiinpanoi
 settings-attachment-reminder = Liitemuistutus
 settings-attachment-reminder-detail = Kysyy ennen lähettämistä, jos viesti mainitsee liitteen mutta siinä ei ole sitä.
 settings-compose-in-window = Avaa uudet viestit ja vastaukset uudessa ikkunassa
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Pikatoiminnot
+settings-quick-actions-detail = Useita vaiheita yhdellä näppäimellä, kuten merkitse luetuksi, lisää avainsana ja siirrä.

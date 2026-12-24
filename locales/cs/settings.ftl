@@ -1071,3 +1071,7 @@ settings-note-color-detail = Pro poznámky v seznamu i v otevřených e-mailech.
 settings-attachment-reminder = Připomínka přílohy
 settings-attachment-reminder-detail = Před odesláním se zeptá, když zpráva zmiňuje přílohu, ale žádnou nemá.
 settings-compose-in-window = Otevírat nové zprávy a odpovědi v novém okně
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Rychlé akce
+settings-quick-actions-detail = Několik kroků jednou klávesou, třeba označit jako přečtené, přidat značku a přesunout.

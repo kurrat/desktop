@@ -969,3 +969,7 @@ settings-note-color-detail = Para as notas na lista e nos e-mails abertos.
 settings-attachment-reminder = Lembrete de anexo
 settings-attachment-reminder-detail = Antes de enviar, pergunta quando a mensagem menciona um anexo mas não tem nenhum.
 settings-compose-in-window = Abrir novas mensagens e respostas em uma nova janela
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Ações rápidas
+settings-quick-actions-detail = Várias etapas com uma tecla, como marcar como lida, adicionar uma etiqueta e mover.

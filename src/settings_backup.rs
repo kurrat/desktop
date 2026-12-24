@@ -20,6 +20,7 @@ pub(super) struct Import {
 }
 
 const SHORTCUTS: &str = "shortcuts";
+const QUICK_ACTIONS: &str = "quick_actions";
 const SWIPES: &str = "swipes";
 const SIDEBAR: &str = "sidebar";
 const APP_ICON: &str = "app_icon";
@@ -36,6 +37,7 @@ impl Nimbra {
     pub(in crate::app) fn backup_file(&self) -> anyhow::Result<Vec<u8>> {
         let app = app_values(&AppPart {
             shortcuts: Some(crate::shortcuts::current()),
+            quick_actions: Some(crate::quick_actions::current()),
             swipes: Some(self.swipes),
             sidebar: Some(self.sidebar_prefs),
             icon: Some(crate::app_icon::current().to_string()),
@@ -100,6 +102,13 @@ impl Nimbra {
         self.spaces_imported(away, cx);
         // The Mac app's own part, each checked as its own file is when read.
         let part = app_part(&backup.app);
+        // Before the shortcuts, which bind the keys of both.
+        if let Some(actions) = part.quick_actions {
+            crate::quick_actions::set_current(actions);
+            cx.background_spawn(async { crate::quick_actions::save() })
+                .detach();
+            crate::apply_shortcuts(cx);
+        }
         if let Some(overrides) = part.shortcuts {
             crate::shortcuts::set_current(overrides);
             cx.background_spawn(async { crate::shortcuts::save() })
@@ -456,6 +465,7 @@ impl SettingsWindow {
 #[derive(Debug, Default, PartialEq)]
 struct AppPart {
     shortcuts: Option<crate::shortcuts::Overrides>,
+    quick_actions: Option<Vec<crate::quick_actions::QuickAction>>,
     swipes: Option<crate::swipe::Swipes>,
     sidebar: Option<crate::sidebar_prefs::SidebarPrefs>,
     icon: Option<String>,
@@ -495,6 +505,7 @@ fn app_values(
     }
     let parts = [
         (SHORTCUTS, json(&part.shortcuts)?),
+        (QUICK_ACTIONS, json(&part.quick_actions)?),
         (SWIPES, json(&part.swipes)?),
         (SIDEBAR, json(&part.sidebar)?),
         (APP_ICON, json(&part.icon)?),
@@ -526,6 +537,10 @@ fn app_part(app: &std::collections::BTreeMap<String, serde_json::Value>) -> AppP
             .get(SHORTCUTS)
             .and_then(|keys| serde_json::to_vec(keys).ok())
             .and_then(|bytes| crate::shortcuts::parse(&bytes)),
+        quick_actions: app
+            .get(QUICK_ACTIONS)
+            .and_then(|actions| serde_json::to_vec(actions).ok())
+            .and_then(|bytes| crate::quick_actions::parse(&bytes)),
         swipes: read(app, SWIPES),
         sidebar: read(app, SIDEBAR),
         icon: read(app, APP_ICON),
@@ -820,10 +835,18 @@ mod tests {
         crate::shortcuts::parse(br#"{"mark-done": ["d"]}"#).unwrap()
     }
 
+    fn done_and_read() -> Vec<crate::quick_actions::QuickAction> {
+        crate::quick_actions::parse(
+            br#"[{"id": "quick-1", "name": "Done", "key": "q", "read": true, "then": "archive"}]"#,
+        )
+        .unwrap()
+    }
+
     /// Every part set, none at its default, as a computer someone set up would have them.
     fn every_part() -> AppPart {
         AppPart {
             shortcuts: Some(mark_done_on_d()),
+            quick_actions: Some(done_and_read()),
             swipes: Some(crate::swipe::Swipes::default()),
             sidebar: Some(crate::sidebar_prefs::SidebarPrefs::default()),
             icon: Some("night".into()),
@@ -900,6 +923,7 @@ mod tests {
         let mut app = app_values(&every_part()).unwrap();
         app.insert(SWIPES.into(), serde_json::json!("sideways"));
         app.insert(APP_ICON.into(), serde_json::json!(7));
+        app.insert(QUICK_ACTIONS.into(), serde_json::json!("none"));
         app.insert(LIST.into(), serde_json::json!({"zero": 3}));
         app.insert(AI.into(), serde_json::json!({"provider": "elsewhere"}));
         app.remove(SIDEBAR);
@@ -907,6 +931,7 @@ mod tests {
         assert_eq!(part.shortcuts, Some(mark_done_on_d()));
         assert_eq!((part.swipes, part.sidebar, part.icon), (None, None, None));
         assert_eq!((part.list, part.ai), (None, None));
+        assert_eq!(part.quick_actions, None);
         assert_eq!(part.scrollbars, every_part().scrollbars);
         // Another app's file, or one from before these were kept: nothing.
         assert_eq!(app_part(&Default::default()), AppPart::default());

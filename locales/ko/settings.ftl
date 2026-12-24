@@ -949,3 +949,7 @@ settings-note-color-detail = 목록과 열어 본 메일의 메모에 쓰입니�
 settings-attachment-reminder = 첨부 파일 알림
 settings-attachment-reminder-detail = 보내기 전에 메시지에서 첨부를 언급했는데 첨부 파일이 없으면 확인합니다.
 settings-compose-in-window = 새 메시지와 답장을 새 창에서 열기
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = 빠른 동작
+settings-quick-actions-detail = 읽음으로 표시, 태그 추가, 이동 같은 여러 단계를 키 하나로 실행합니다.

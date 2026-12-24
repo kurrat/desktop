@@ -2783,7 +2783,7 @@ impl Nimbra {
 /// on a server that keeps each message in one folder (`Provider::folders_only`). None into
 /// a Proton Mail Bridge label or an IMAP tag, which sit beside the message's folder
 /// (`keyboard::is_tag`), nor out of one.
-fn folders_left(labels: &[mail::Label], on: &[String], target: &str) -> Vec<String> {
+pub(super) fn folders_left(labels: &[mail::Label], on: &[String], target: &str) -> Vec<String> {
     let folder = |l: &mail::Label| !keyboard::is_tag(l);
     if !labels.iter().any(|l| l.id == target && folder(l)) {
         return Vec::new();

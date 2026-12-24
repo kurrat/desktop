@@ -965,3 +965,7 @@ settings-note-color-detail = Listedeki ve açık e-postalardaki notlar için.
 settings-attachment-reminder = Ek anımsatıcısı
 settings-attachment-reminder-detail = Göndermeden önce, ileti bir ekten bahsedip ek içermediğinde sorar.
 settings-compose-in-window = Yeni iletileri ve yanıtları yeni bir pencerede aç
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Hızlı eylemler
+settings-quick-actions-detail = Tek tuşla birkaç adım: örneğin okundu olarak işaretleme, işaret ekleme ve taşıma.

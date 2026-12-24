@@ -953,3 +953,7 @@ settings-note-color-detail = 用于列表和已打开邮件中的备注。
 settings-attachment-reminder = 附件提醒
 settings-attachment-reminder-detail = 发送前，如果邮件提到附件却没有附件，会先询问。
 settings-compose-in-window = 在新窗口中打开新邮件和回复
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = 快速操作
+settings-quick-actions-detail = 用一个按键完成多个步骤，例如标记为已读、添加标记并移动。

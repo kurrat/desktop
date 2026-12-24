@@ -57,6 +57,10 @@ On a keyboard without `⌘`, most `⌘` keys also work with `⌃` (`⌃Z`, `⌃F
 | `⇧F10` / the Menu key in the sidebar | The menu of the label, mailbox or Space the keys are on, as a right-click opens it: edit, make one inside, **Move up**, **Move down** or delete a label; hide, move or empty a mailbox; rename, colour or delete a Space. `↑` `↓`, `↵` and `esc` work in it. With Orca, its own menu command opens it too (VoiceOver's `VO` `⇧` `M` doesn't yet) |
 | `→` / `←` in Labels or Move to | Show or fold away the labels inside the lit one |
 
+### Quick actions
+
+A [quick action](guide.md#quick-actions) runs several steps with one key of your own, or with two in a row such as `Q` then `G`. None is set out of the box: type one on the action's page in **Settings › Shortcuts**. It works in the mail view and never while you type. A key that something else has is named there, and moves only when you save; when a shortcut gets the key back (another app's keys, **Reset all shortcuts**, a backup), the shortcut wins and the quick action has no key. Those with a key have a tab of their own on the `?` sheet.
+
 ## Write
 
 | Key | Action |

@@ -43,6 +43,10 @@ const SPACE_KEYS: [&str; 9] = if cfg!(target_os = "macos") {
     ]
 };
 
+pub fn space_keys() -> &'static [&'static str] {
+    &SPACE_KEYS
+}
+
 /// The key of the Space at place `i` (from 0), as rows show keys ("⌃1"); none past the 9th,
 /// nor while Spaces are off, nor for a key an action of the table has (a preset's or the
 /// user's: theirs wins, `main::apply_shortcuts`).

@@ -968,3 +968,7 @@ settings-note-color-detail = Për shënimet në listë dhe në email-et e hapura
 settings-attachment-reminder = Kujtues për bashkëngjitje
 settings-attachment-reminder-detail = Para dërgimit, pyet kur mesazhi përmend një bashkëngjitje, por nuk ka asnjë.
 settings-compose-in-window = Hapi mesazhet e reja dhe përgjigjet në një dritare të re
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Veprime të shpejta
+settings-quick-actions-detail = Disa hapa me një tast, si shënimi si të lexuar, vendosja e një shenje dhe zhvendosja.

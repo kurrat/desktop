@@ -981,3 +981,7 @@ settings-note-color-detail = A listában és a megnyitott levelekben lévő jegy
 settings-attachment-reminder = Csatolmány-emlékeztető
 settings-attachment-reminder-detail = Küldés előtt rákérdez, ha az üzenet csatolmányt említ, de nincs benne.
 settings-compose-in-window = Új üzenetek és válaszok megnyitása új ablakban
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Gyorsműveletek
+settings-quick-actions-detail = Több lépés egyetlen billentyűvel, például megjelölés olvasottként, kulcsszó hozzáadása és áthelyezés.

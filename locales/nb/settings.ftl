@@ -965,3 +965,7 @@ settings-note-color-detail = Brukes for notater i listen og i åpne e-poster.
 settings-attachment-reminder = Påminnelse om vedlegg
 settings-attachment-reminder-detail = Spør før sending når meldingen nevner et vedlegg, men ikke har noe.
 settings-compose-in-window = Åpne nye meldinger og svar i et nytt vindu
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Hurtighandlinger
+settings-quick-actions-detail = Flere trinn med én tast, som å merke som lest, legge til et stikkord og flytte.

@@ -955,3 +955,7 @@ settings-note-color-detail = 用於列表和已開啟郵件中的備註。
 settings-attachment-reminder = 附件提醒
 settings-attachment-reminder-detail = 傳送前，如果郵件提到附件卻沒有附件，會先詢問。
 settings-compose-in-window = 在新視窗中打開新郵件和回覆
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = 快速動作
+settings-quick-actions-detail = 用一個按鍵完成多個步驟，例如標示為已讀、加上標記並移動。

@@ -333,3 +333,38 @@ fn words_typed_with_the_palette_scrolled_show_their_first_rows() {
     assert_eq!(made.first(), Some(&0));
     assert!(made.len() > 5 && made.len() < 20, "{made:?}");
 }
+
+#[test]
+fn a_quick_action_runs_by_its_name_only_where_it_can() {
+    let work = server();
+    let mut app = gpui::TestAppContext::single();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, std::slice::from_ref(&work));
+    crate::quick_actions::set_current(vec![crate::quick_actions::QuickAction {
+        id: "quick-1".into(),
+        name: "Zebra".into(),
+        key: Some("q".into()),
+        star: Some(true),
+        then: crate::quick_actions::Then::Archive,
+        ..Default::default()
+    }]);
+    open_the_top(cx);
+    assert_eq!(
+        palette(&nimbra, cx, "zebra"),
+        PaletteRun::Quick("quick-1".into())
+    );
+    let row = nimbra.read_with(cx, |n, _| n.palette_rows[0].clone());
+    assert_eq!(
+        (row.hint.as_str(), row.key.as_ref()),
+        ("Star · Archive", "Q")
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(asked_of(&work, "w1"), ["Star", "Archive"]);
+    // In the Trash there is nothing for it to do.
+    nimbra.update(cx, |n, cx| n.select_mailbox(View::Trash, cx));
+    cx.run_until_parked();
+    assert_ne!(
+        palette(&nimbra, cx, "zebra"),
+        PaletteRun::Quick("quick-1".into())
+    );
+}

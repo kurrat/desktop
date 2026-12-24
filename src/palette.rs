@@ -32,6 +32,8 @@ pub(super) enum PaletteRun {
     Go(SidebarRow),
     /// Shows a Space, by id, as its button in the switcher does.
     GoSpace(String),
+    /// Runs the quick action with this id on the open or picked conversations.
+    Quick(String),
     /// New Space (`space_sheet.rs`).
     NewSpace,
     /// The sample's next new mail, now (`sample_spaces.rs`): only in the sample with Spaces.
@@ -539,13 +541,32 @@ impl Nimbra {
                 PaletteRun::Notice(action),
             )
         });
+        let quick: Vec<PaletteRow> = match open && self.quick_ready() {
+            true => crate::quick_actions::current(),
+            false => Vec::new(),
+        }
+        .into_iter()
+        .map(|action| PaletteRow {
+            hint: short(&action.steps_line(), 48).to_string(),
+            ..row(
+                "zap",
+                action.name.clone(),
+                crate::quick_actions::key_of(&action)
+                    .map(|key| crate::shortcuts::glyph(&key).into())
+                    .unwrap_or_default(),
+                PaletteRun::Quick(action.id),
+            )
+        })
+        .collect();
         if words.is_empty() {
             rows.extend(notice);
             rows.extend(headed(strip(this), t!("palette-head-conversation")));
+            rows.extend(headed(quick, t!("settings-quick-actions")));
             rows.extend(headed(strip(app), t!("palette-head-commands")));
             rows.extend(headed(go, t!("palette-head-go-to")));
         } else {
             let mut commands: Vec<PaletteRow> = notice.into_iter().collect();
+            commands.extend(quick);
             commands.extend(strip(this));
             commands.extend(strip(app));
             rows.extend(headed(ranked(commands, words), t!("palette-head-commands")));
@@ -702,7 +723,7 @@ impl Nimbra {
         let meant = self.palette_for.take();
         let for_threads = matches!(
             row.run,
-            PaletteRun::Move(_) | PaletteRun::NewLabel | PaletteRun::Labels
+            PaletteRun::Move(_) | PaletteRun::NewLabel | PaletteRun::Labels | PaletteRun::Quick(_)
         );
         if for_threads && meant.is_some() && !self.still_meant(&meant, cx) {
             return;
@@ -747,6 +768,7 @@ impl Nimbra {
                 self.search_for(&words, None, cx);
             }
             PaletteRun::Notice(action) => self.notice_acted(action, cx),
+            PaletteRun::Quick(id) => self.run_quick_action(&id, cx),
             PaletteRun::MoveMode => {}
         }
         cx.notify();

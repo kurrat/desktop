@@ -1200,6 +1200,9 @@ impl Nimbra {
         self.details = None;
         self.open_when_listed = None;
         self.undo_in_place = None;
+        self.undo_quick = None;
+        self.quick_behind.clear();
+        self.unfiled.clear();
         self.undo_nested = None;
         self.wake_failures.clear();
         self.search_opened = None;

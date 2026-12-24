@@ -981,3 +981,7 @@ settings-note-color-detail = Για τις σημειώσεις στη λίστ�
 settings-attachment-reminder = Υπενθύμιση συνημμένου
 settings-attachment-reminder-detail = Πριν την αποστολή, ρωτά όταν το μήνυμα αναφέρει συνημμένο αλλά δεν έχει.
 settings-compose-in-window = Άνοιγμα νέων μηνυμάτων και απαντήσεων σε νέο παράθυρο
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Γρήγορες ενέργειες
+settings-quick-actions-detail = Πολλά βήματα με ένα πλήκτρο, όπως σήμανση ως αναγνωσμένου, προσθήκη σήμανσης και μετακίνηση.

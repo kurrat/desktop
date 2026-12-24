@@ -981,3 +981,7 @@ settings-note-color-detail = Pentru notele din listă și din e-mailurile deschi
 settings-attachment-reminder = Memento pentru atașamente
 settings-attachment-reminder-detail = Înainte de trimitere, întreabă când mesajul pomenește un atașament, dar nu are.
 settings-compose-in-window = Deschide mesajele noi și răspunsurile într-o fereastră nouă
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Acțiuni rapide
+settings-quick-actions-detail = Mai mulți pași cu o singură tastă, cum ar fi marcarea ca citit, adăugarea unui marcaj și mutarea.

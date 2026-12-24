@@ -991,3 +991,7 @@ settings-row-notes = Show notes in list view
 settings-row-notes-detail = Shows each note under its email in the list.
 settings-note-color = Note color
 settings-note-color-detail = Used for notes in the list and in open emails.
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Quick actions
+settings-quick-actions-detail = Several steps with one key, like mark read, tag and move.

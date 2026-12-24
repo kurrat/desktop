@@ -436,6 +436,7 @@ impl Nimbra {
             && targets
                 .iter()
                 .any(|&index| self.blocked_to_leave(index).is_some());
+        self.put_quick_behind();
         // Sent together, a batch at a time, not a request each (`gather`).
         self.gather(cx, |this, cx| {
             for &index in &targets {
@@ -533,39 +534,7 @@ impl Nimbra {
         if targets.len() >= 2 {
             self.picked = targets.iter().copied().collect();
         }
-        let mut new: Vec<(String, Snooze)> = Vec::new();
-        for &index in &targets {
-            let mail = &self.mails[index];
-            let Some(id) = mail.id.as_deref() else {
-                continue;
-            };
-            let account = self.account_of(mail).to_string();
-            let thread = mail::thread_of_row(id);
-            if new
-                .iter()
-                .any(|(a, s)| *a == account && s.thread_id == thread)
-            {
-                continue;
-            }
-            let mut row = mail.row.clone();
-            row.id = Some(thread.to_string());
-            row.message = None;
-            new.push((account, Snooze::new(&row, choice.until_ms, choice.no_reply)));
-        }
-        let owners: std::collections::BTreeSet<String> =
-            new.iter().map(|(owner, _)| owner.clone()).collect();
-        for owner in owners {
-            let theirs: Vec<Snooze> = new
-                .iter()
-                .filter(|(o, _)| *o == owner)
-                .map(|(_, snooze)| snooze.clone())
-                .collect();
-            // Its own account's list, or the shown one's until that one's store is open
-            // (`refile_snoozes` moves it there then).
-            let keeper = self.keeper_of(&owner);
-            let kept_by = keeper.clone();
-            self.change_snoozed_in(&keeper, move |list| put_owned(list, &kept_by, &theirs));
-        }
+        self.put_snoozes(&targets, choice.until_ms, choice.no_reply);
         self.watch_schedule(cx);
         let said = if choice.no_reply {
             t!("actions-snoozed-reminder", when = &choice.hint).to_string()
@@ -618,6 +587,7 @@ impl Nimbra {
             // Undo cancels the snooze and puts back in the inbox what was there.
             if !in_place.is_empty() {
                 self.undo_in_place = Some(in_place);
+                self.put_quick_behind();
                 self.undo_nested = None;
                 self.offer_undo(said, cx);
                 cx.notify();
@@ -626,6 +596,44 @@ impl Nimbra {
         }
         self.notice = Some(t!("actions-snoozed-notice", said = &said));
         cx.notify();
+    }
+
+    /// Writes down that the conversations in these rows come back at `until_ms`, each in its
+    /// own account's list, in place of an earlier snooze.
+    pub(super) fn put_snoozes(&mut self, targets: &[usize], until_ms: i64, no_reply: bool) {
+        let mut new: Vec<(String, Snooze)> = Vec::new();
+        for &index in targets {
+            let mail = &self.mails[index];
+            let Some(id) = mail.id.as_deref() else {
+                continue;
+            };
+            let account = self.account_of(mail).to_string();
+            let thread = mail::thread_of_row(id);
+            if new
+                .iter()
+                .any(|(a, s)| *a == account && s.thread_id == thread)
+            {
+                continue;
+            }
+            let mut row = mail.row.clone();
+            row.id = Some(thread.to_string());
+            row.message = None;
+            new.push((account, Snooze::new(&row, until_ms, no_reply)));
+        }
+        let owners: std::collections::BTreeSet<String> =
+            new.iter().map(|(owner, _)| owner.clone()).collect();
+        for owner in owners {
+            let theirs: Vec<Snooze> = new
+                .iter()
+                .filter(|(o, _)| *o == owner)
+                .map(|(_, snooze)| snooze.clone())
+                .collect();
+            // Its own account's list, or the shown one's until that one's store is open
+            // (`refile_snoozes` moves it there then).
+            let keeper = self.keeper_of(&owner);
+            let kept_by = keeper.clone();
+            self.change_snoozed_in(&keeper, move |list| put_owned(list, &kept_by, &theirs));
+        }
     }
 
     /// Undo for threads snoozed where they stay listed (`undo_in_place`): the snooze is
@@ -684,7 +692,7 @@ impl Nimbra {
 
     /// The same for the list `keeper` keeps: the shown account's as above, another's in its
     /// own store.
-    fn change_snoozed_in(
+    pub(super) fn change_snoozed_in(
         &mut self,
         keeper: &str,
         change: impl Fn(&mut Vec<Snooze>) + Send + Sync + 'static,
@@ -1461,45 +1469,57 @@ impl Nimbra {
 
     /// Marks a thread (and any grouped duplicate copies) read or unread, here and on servers.
     pub(super) fn set_unread(&mut self, index: usize, unread: bool, cx: &mut Context<Self>) {
-        if index == self.selected {
-            self.kept_unread = if unread {
-                self.mails.get(index).and_then(|m| m.id.clone())
-            } else {
-                None
-            };
-        }
         if self.is_visible(index) {
-            let change = if unread {
-                mail::Change::MarkUnread
-            } else {
-                mail::Change::MarkRead
-            };
-            let mut changed = false;
-            if self.mails[index].raw_unread() != unread {
-                let raw_primary = self.mails[index].raw_primary();
-                self.recount_mail(&raw_primary, change);
-                self.mails[index].set_primary_unread(unread);
-                self.sync(index, change, false, cx);
-                changed = true;
-            }
-            if !self.mails[index].duplicates.is_empty() {
-                for at in 0..self.mails[index].duplicates.len() {
-                    let copy = self.mails[index].duplicates[at].clone();
-                    if copy.unread != unread && self.change_copy(&copy, change, cx) {
-                        self.mails[index].duplicates[at].unread = unread;
-                        changed = true;
-                    }
-                }
-                self.mails[index].unread = unread;
-                if self.mailbox == View::ALL_INBOXES {
-                    self.refresh_duplicate_overlap();
-                }
-            }
-            if changed {
-                self.mails[index].unread = unread;
-            }
+            self.put_unread(index, unread, cx);
+        } else if index == self.selected {
+            self.keep_unread(unread);
         }
         cx.notify();
+    }
+
+    /// The open thread, marked unread, stays so while it is open.
+    fn keep_unread(&mut self, unread: bool) {
+        self.kept_unread = if unread {
+            self.mails.get(self.selected).and_then(|m| m.id.clone())
+        } else {
+            None
+        };
+    }
+
+    /// `set_unread` for a row whether the list shows it or not (Unread shows no read ones).
+    pub(super) fn put_unread(&mut self, index: usize, unread: bool, cx: &mut Context<Self>) {
+        if index == self.selected {
+            self.keep_unread(unread);
+        }
+        let change = if unread {
+            mail::Change::MarkUnread
+        } else {
+            mail::Change::MarkRead
+        };
+        let mut changed = false;
+        if self.mails[index].raw_unread() != unread {
+            let raw_primary = self.mails[index].raw_primary();
+            self.recount_mail(&raw_primary, change);
+            self.mails[index].set_primary_unread(unread);
+            self.sync(index, change, false, cx);
+            changed = true;
+        }
+        if !self.mails[index].duplicates.is_empty() {
+            for at in 0..self.mails[index].duplicates.len() {
+                let copy = self.mails[index].duplicates[at].clone();
+                if copy.unread != unread && self.change_copy(&copy, change, cx) {
+                    self.mails[index].duplicates[at].unread = unread;
+                    changed = true;
+                }
+            }
+            self.mails[index].unread = unread;
+            if self.mailbox == View::ALL_INBOXES {
+                self.refresh_duplicate_overlap();
+            }
+        }
+        if changed {
+            self.mails[index].unread = unread;
+        }
     }
 
     pub(super) fn open_in_gmail(&mut self, cx: &mut Context<Self>) {
@@ -1743,7 +1763,7 @@ impl Nimbra {
 
     /// These rows, and for each message listed on its own (`mail::message_row_id`) the other
     /// visible rows of its conversation, of its account, in the list's order.
-    fn with_their_conversations(&self, rows: Vec<usize>) -> Vec<usize> {
+    pub(super) fn with_their_conversations(&self, rows: Vec<usize>) -> Vec<usize> {
         let threads: Vec<(String, String)> = rows
             .iter()
             .filter_map(|&i| {
@@ -1971,7 +1991,7 @@ impl Nimbra {
 
     /// Applies `change` to the other accounts' copies that row `index` stands for, kept
     /// under `record_for` so that its Undo restores them too.
-    fn sync_duplicate_copies(
+    pub(super) fn sync_duplicate_copies(
         &mut self,
         index: usize,
         change: mail::Change,
@@ -2009,6 +2029,7 @@ impl Nimbra {
     /// `take_out_row` without its counts (the caller moves them).
     pub(super) fn lift_row(&mut self, index: usize, change: mail::Change) {
         let visible = self.visible();
+        self.put_quick_behind();
         self.done[index] = true;
         self.history.push(index);
         self.history_groups.push(1);
@@ -2053,6 +2074,7 @@ impl Nimbra {
                 || self.assistant_send_held()
                 || self.undo_unscheduled.is_some()
                 || self.undo_in_place.is_some()
+                || self.undo_quick.is_some()
                 || self.undo_nested.is_some()
                 || !self.history.is_empty())
     }
@@ -2100,6 +2122,15 @@ impl Nimbra {
             self.undo_snooze_in_place(list, cx);
             return;
         }
+        // A quick action that took nothing off the list: its steps alone.
+        let quick = self.undo_quick.take();
+        let quick = match quick {
+            Some(quick) if !self.quick_took_rows(&quick) => {
+                self.undo_quick_steps(quick, |_, _| {}, cx);
+                return;
+            }
+            quick => quick,
+        };
         // A batch (several threads at once) comes back together.
         let group = self
             .history_groups
@@ -2110,19 +2141,26 @@ impl Nimbra {
             .history
             .split_off(self.history.len().saturating_sub(group));
         rows.reverse();
+        let quick = quick.or_else(|| self.take_quick_behind(&rows));
         // Undoing a snooze cancels it: before anything goes back, and all of them at once,
         // as their list is written each time.
         self.forget_snoozes(&rows);
         // Sent back together too, a batch at a time (`gather`).
-        self.gather(cx, |this, cx| {
+        let back = |this: &mut Self, cx: &mut Context<Self>| {
             for &index in &rows {
                 this.undo_one(index, cx);
             }
-        });
-        let Some(&index) = rows.last() else {
-            return;
+            if let Some(&index) = rows.last() {
+                this.selected = index;
+            }
         };
-        self.selected = index;
+        match quick {
+            Some(quick) => self.undo_quick_steps(quick, back, cx),
+            None => self.gather(cx, back),
+        }
+        if rows.is_empty() {
+            return;
+        }
         self.load_selected(cx);
         cx.notify();
     }
@@ -2131,7 +2169,7 @@ impl Nimbra {
     /// inboxes, two accounts can have a thread of the same id).
     pub(super) fn undo_key(&self, index: usize) -> Option<ThreadKey> {
         let mail = self.mails.get(index)?;
-        Some((mail.id.clone()?, self.account_of(mail).to_string()))
+        Some(self.thread_key(mail))
     }
 
     /// Puts one removed thread back, its snooze forgotten already (`undo`).

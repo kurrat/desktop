@@ -965,3 +965,7 @@ settings-note-color-detail = För anteckningar i listan och i öppnade mejl.
 settings-attachment-reminder = Påminnelse om bilaga
 settings-attachment-reminder-detail = Frågar innan du skickar om meddelandet nämner en bilaga men saknar en.
 settings-compose-in-window = Öppna nya meddelanden och svar i ett nytt fönster
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Snabbåtgärder
+settings-quick-actions-detail = Flera steg med en tangent, som att markera som läst, tagga och flytta.

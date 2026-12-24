@@ -573,7 +573,7 @@ pub fn keys(id: &str) -> Vec<String> {
 }
 
 /// A binding of `key` to `action` in `context`, or `None` when GPUI cannot take the key.
-fn binding(key: &str, action: Box<dyn Action>, context: Option<&str>) -> Option<KeyBinding> {
+pub fn binding(key: &str, action: Box<dyn Action>, context: Option<&str>) -> Option<KeyBinding> {
     let context = context
         .and_then(|c| KeyBindingContextPredicate::parse(c).ok())
         .map(Rc::new);
@@ -878,7 +878,7 @@ pub fn label(id: &str) -> SharedString {
 // ------------------------------------------------------------------ changes
 
 /// Whether two keys clash: the same, or one starts the other (G and G I).
-fn clashes(a: &str, b: &str) -> bool {
+pub fn clashes(a: &str, b: &str) -> bool {
     a == b || b.starts_with(&format!("{a} ")) || a.starts_with(&format!("{b} "))
 }
 
@@ -924,6 +924,53 @@ pub fn taken(
     } else {
         Taken::Used(used)
     }
+}
+
+/// Whether an action's keys work in the mail view: not the composer's or the editor's.
+fn works_in_mail(shortcut: &Shortcut) -> bool {
+    shortcut.chord != Some(EDITOR) && shortcut.chord != Some(COMPOSER)
+}
+
+/// `works_in_mail` for the action with this id.
+pub fn in_mail(id: &str) -> bool {
+    find(id).is_some_and(works_in_mail)
+}
+
+/// The actions of the table with a key that clashes with `key` in the mail view, where a
+/// quick action's works.
+fn users_in_mail<'a>(
+    overrides: &'a Overrides,
+    key: &'a str,
+) -> impl Iterator<Item = &'static Shortcut> + 'a {
+    TABLE
+        .iter()
+        .filter(|s| works_in_mail(s))
+        .filter(move |s| keys_in(overrides, s).iter().any(|k| clashes(k, key)))
+}
+
+/// `taken` for a quick action's key (`quick_actions`), which is no action of the table.
+pub fn taken_in_mail(overrides: &Overrides, key: &str, fixed: &[(String, SharedString)]) -> Taken {
+    if let Some((_, name)) = fixed.iter().find(|(k, _)| clashes(k, key)) {
+        return Taken::Fixed(name.clone());
+    }
+    let used: Vec<&'static str> = users_in_mail(overrides, key).map(|s| s.id).collect();
+    if used.is_empty() {
+        Taken::Free
+    } else {
+        Taken::Used(used)
+    }
+}
+
+/// Takes `key`, and any that clashes with it, from the actions of the mail view, for a quick
+/// action to have it.
+pub fn give_up(overrides: &Overrides, key: &str) -> Overrides {
+    let mut next = overrides.clone();
+    for shortcut in users_in_mail(overrides, key) {
+        let mut kept = keys_in(overrides, shortcut);
+        kept.retain(|k| !clashes(k, key));
+        put(&mut next, shortcut, kept);
+    }
+    next
 }
 
 /// Whether two actions' keys can meet: the message editor's formatting is only ever pressed

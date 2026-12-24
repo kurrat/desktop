@@ -1017,3 +1017,7 @@ settings-note-color-detail = Для нотаток у списку й у від�
 settings-attachment-reminder = Нагадування про вкладення
 settings-attachment-reminder-detail = Перед надсиланням питає, якщо лист згадує вкладення, але його немає.
 settings-compose-in-window = Відкривати нові листи й відповіді в новому вікні
+
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Швидкі дії
+settings-quick-actions-detail = Кілька кроків однією клавішею, як-от позначити прочитаним, додати тег і перемістити.

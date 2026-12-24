@@ -396,6 +396,8 @@ impl Nimbra {
         self.server_search = None;
         self.open_when_listed = None;
         self.undo_in_place = None;
+        self.undo_quick = None;
+        self.quick_behind.clear();
         self.undo_nested = None;
         self.picked.clear();
         self.reader_idle = true;
@@ -493,6 +495,8 @@ impl Nimbra {
         self.history.clear();
         self.history_groups.clear();
         self.undo_in_place = None;
+        self.undo_quick = None;
+        self.quick_behind.clear();
         self.undo_nested = None;
         self.selected = 0;
         if found {
@@ -4472,7 +4476,7 @@ impl Nimbra {
     }
 
     /// `reflect`'s changes in the lists kept for a return.
-    fn reflect_kept(&mut self, changes: &[crate::pending::Changed]) {
+    pub(super) fn reflect_kept(&mut self, changes: &[crate::pending::Changed]) {
         crate::pending::reflect(
             &mut self.cache,
             &mut self.pruned,
@@ -4645,14 +4649,18 @@ impl Nimbra {
     }
 
     /// Makes changes with their accounts' connections: those of one account and one change
-    /// together, `BATCH` at a time, in the order they were made (`Step::run_all`).
-    fn start_steps(
+    /// together, `BATCH` at a time, in the order they were made (`Step::run_all`). What is
+    /// over once all of them have their answer, for work that comes after.
+    pub(super) fn start_steps(
         &mut self,
         gathered: Vec<Gathered>,
         after: Option<Over>,
         job: Option<u64>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Over> {
+        // Over when the last batch lets go of it.
+        let (end, all_over) = over();
+        let end = std::rc::Rc::new(end);
         for batch in batches(gathered) {
             let first = &batch[0];
             let (client, account, change) =
@@ -4679,7 +4687,9 @@ impl Nimbra {
             // for (`after`) is ahead of it in line.
             let turn = self.turns.wait(&account);
             let after = after.clone();
+            let end = end.clone();
             cx.spawn(async move |this, cx| {
+                let _end = end;
                 let turn = turn.await;
                 if let Some(after) = after {
                     after.await.ok();
@@ -4687,7 +4697,7 @@ impl Nimbra {
                 // Its action, or a thread of it, cancelled meanwhile: ended here, never
                 // sent, and put back.
                 let all = vec![true; ids.len()];
-                let send = match job {
+                let mut send = match job {
                     Some(job) => this
                         .update(cx, |this, cx| {
                             let threads: Vec<(&str, &str)> = ids
@@ -4702,6 +4712,21 @@ impl Nimbra {
                         .unwrap_or(all),
                     None => all,
                 };
+                // Its folder was refused (a quick action's): it stays in the inbox, and the
+                // reason is this change's.
+                let mut unfiled: Vec<(usize, anyhow::Error)> = Vec::new();
+                if change == mail::Change::Archive {
+                    this.update(cx, |this, _| {
+                        for (index, (id, _)) in ids.iter().enumerate() {
+                            let key = (id.clone(), account.clone());
+                            if let Some(error) = this.unfiled.remove(&key) {
+                                send[index] = false;
+                                unfiled.push((index, error));
+                            }
+                        }
+                    })
+                    .ok();
+                }
                 let going: Vec<_> = made
                     .iter()
                     .zip(&send)
@@ -4709,7 +4734,7 @@ impl Nimbra {
                     .map(|(made, _)| made.clone())
                     .collect();
                 let write_down = Going::writer(&store, &going);
-                let results = cx
+                let mut results = cx
                     .background_executor()
                     .spawn(async move {
                         let _working = working;
@@ -4745,6 +4770,9 @@ impl Nimbra {
                             .collect::<Vec<_>>()
                     })
                     .await;
+                for (index, error) in unfiled {
+                    results[index] = Err(error);
+                }
                 drop(turn);
                 this.update(cx, |this, cx| {
                     for ((id, removed), result) in ids.into_iter().zip(results) {
@@ -4761,6 +4789,7 @@ impl Nimbra {
             })
             .detach();
         }
+        Some(all_over)
     }
 
     /// Puts changes that could not go out in their account's offline queue, to be made once
@@ -4887,6 +4916,11 @@ impl Nimbra {
             .and_then(|job| match &job.kind {
                 super::queue::Kind::Move { label, .. } => Some(label.clone()),
                 super::queue::Kind::Change(_) => None,
+                // Its other changes leave the folder on.
+                super::queue::Kind::Quick { .. } if removed => {
+                    self.moved.get(&(id.clone(), account.clone())).cloned()
+                }
+                super::queue::Kind::Quick { .. } => None,
             });
         // Counted in its action; of an action's failures, only the first is said.
         let say = match job {
@@ -4948,6 +4982,11 @@ impl Nimbra {
                     self.forget_cleared(position, cx);
                 }
             }
+        }
+        if change == mail::Change::Archive {
+            self.quick_stayed(&account, &id, job, cancelled, cx);
+        } else if cancelled {
+            self.quick_not_reminded(&account, &id, cx);
         }
         if cancelled {
             cx.notify();
@@ -6025,6 +6064,11 @@ pub(super) struct Going {
 }
 
 impl Going {
+    /// Leaves out the threads that do not go after all (cancelled).
+    pub(super) fn only(&mut self, ids: &[String]) {
+        self.made.retain(|(id, _)| ids.contains(id));
+    }
+
     /// What writes it down (`outbox::setting_out`), to call where it is sent, just before.
     /// Blocking (disk).
     pub(super) fn write_down(&self) -> impl FnOnce() + Send + 'static {

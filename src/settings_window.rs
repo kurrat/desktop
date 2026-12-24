@@ -22,6 +22,8 @@ mod settings_metadata;
 #[path = "settings_search.rs"]
 mod settings_search;
 
+#[path = "quick_page.rs"]
+mod quick_page;
 #[path = "swipe_settings.rs"]
 mod swipe_settings;
 
@@ -112,6 +114,8 @@ const SCREENS: &[(&str, Tab)] = &[
     ("settings-shortcuts", Tab::Shortcuts),
     ("settings-shortcuts-record", Tab::Shortcuts),
     ("settings-shortcuts-replace", Tab::Shortcuts),
+    ("settings-quick-actions", Tab::Shortcuts),
+    ("settings-quick-actions-edit", Tab::Shortcuts),
     ("settings-shortcuts-search", Tab::Shortcuts),
     ("settings-shortcuts-reset", Tab::Shortcuts),
     ("settings-about", Tab::About),
@@ -444,6 +448,10 @@ pub(super) struct SettingsWindow {
     usage_asked: u64,
     /// Privacy & Security shows its Blocked senders page (with Back) instead of itself.
     blocked_page: bool,
+    /// The quick action being made or changed, on a page under Shortcuts.
+    quick: Option<quick_page::Draft>,
+    /// The quick action asked about before it is deleted.
+    quick_delete: Option<String>,
     /// Assistants MCP shows every assistant's activity (with Back) instead of itself.
     activity_page: bool,
     /// Diagnostics: what the page shows and the report made from it, made when the section
@@ -787,7 +795,7 @@ impl SettingsWindow {
                 this.nickname_changed(cx);
             }
         }));
-        SettingsWindow {
+        let mut window = SettingsWindow {
             text_slider: Default::default(),
             owner,
             jmap_checks: Default::default(),
@@ -960,11 +968,17 @@ impl SettingsWindow {
             openpgp: Default::default(),
             openpgp_passphrase,
             blocked_page: false,
+            quick: None,
+            quick_delete: None,
             activity_page: false,
             _activation: None,
             titled_in: crate::i18n::language(),
             _subscriptions: subscriptions,
+        };
+        if screen.starts_with("settings-quick-actions") {
+            window.quick_sample(screen.ends_with("edit"), cx);
         }
+        window
     }
 
     /// Moves to a section; for Composing, to `account`'s addresses and signatures when one
@@ -994,6 +1008,8 @@ impl SettingsWindow {
         self.blocked = None;
         self.forget_usage();
         self.blocked_page = false;
+        self.quick = None;
+        self.quick_delete = None;
         self.activity_page = false;
         if let Some(account) = account {
             if self.alias_account.as_ref() != Some(&account) {
@@ -1614,6 +1630,9 @@ impl Render for SettingsWindow {
         // A page under the section: the back link's label and the page's title.
         let subpage = match tab {
             Tab::Privacy if self.blocked_page => Some((tab.label(), t!("settings-blocked"))),
+            Tab::Shortcuts if self.quick.is_some() => {
+                self.quick_title().map(|title| (tab.label(), title))
+            }
             Tab::Assistants if self.activity_page => {
                 Some((tab.label(), t!("settings-assistants-activity-all")))
             }
@@ -3560,7 +3579,8 @@ impl SettingsWindow {
         // From the form opened on an account's page, back to that page; from the page, back
         // to the list.
         let editing = !adding && self.editing_account.take().is_some();
-        let on_page = self.blocked_page || self.activity_page || adding || editing;
+        let quick = self.close_quick(cx);
+        let on_page = self.blocked_page || self.activity_page || adding || editing || quick;
         self.blocked_page = false;
         self.activity_page = false;
         self.owner.update(cx, |n, cx| n.account_settings_back(cx));
@@ -11197,6 +11217,9 @@ impl SettingsWindow {
             self.end_record(cx);
         }
         self.record_held = self.record.is_some() && focused;
+        if self.quick.is_some() {
+            return self.quick_page(t, cx);
+        }
         let now = shortcuts::current();
         // Typed in the search field: actions whose name has every word, in any order.
         let query = self.sc_search.read(cx).text().trim().to_lowercase();
@@ -11225,6 +11248,13 @@ impl SettingsWindow {
                 Some(group(t, Some(&section.title()), rows))
             })
             .collect();
+        let named = |name: &str| {
+            let name = name.to_lowercase();
+            words.iter().all(|w| name.contains(w))
+        };
+        if let Some(quick) = self.quick_group(t, !words.is_empty(), named, cx) {
+            out.insert(0, quick);
+        }
         // Nothing by that name: said in a card like the lists, so the page keeps its shape.
         if out.is_empty() {
             out.push(group(
@@ -11492,25 +11522,15 @@ impl SettingsWindow {
                 .map(|k| shortcuts::glyph(k))
                 .collect::<Vec<_>>()
                 .join(" / ");
-            let all: Vec<SharedString> = ask
+            let mut all: Vec<SharedString> = ask
                 .losers
                 .iter()
                 .filter_map(|l| shortcuts::find(l))
                 .map(|l| l.name())
                 .collect();
+            all.extend(quick_with(id, &ask.keys).into_iter().map(|a| a.name.into()));
             // Two names at most, then how many more: G alone is the start of every Go to.
-            let names = match all.as_slice() {
-                [one] => one.to_string(),
-                [one, two] => t!("settings-shortcuts-two", one = one, two = two).to_string(),
-                [one, two, rest @ ..] => t!(
-                    "settings-shortcuts-more",
-                    one = one,
-                    two = two,
-                    n = rest.len()
-                )
-                .to_string(),
-                [] => String::new(),
-            };
+            let names = quick_page::names_line(&all);
             let question = if ask.reset {
                 t!("settings-shortcuts-take-back", key = &key, names = &names)
             } else {
@@ -11702,6 +11722,10 @@ impl SettingsWindow {
         use crate::shortcuts::{self, Taken};
         self.end_record(cx);
         self.keys_back(cx);
+        if id == quick_page::KEY {
+            self.quick_key_typed(key, cx);
+            return;
+        }
         let Some(shortcut) = shortcuts::find(id) else {
             return;
         };
@@ -11732,6 +11756,16 @@ impl SettingsWindow {
                 });
                 cx.notify();
             }
+            // A quick action's key: asked about too.
+            Taken::Free | Taken::Own if !quick_with(id, std::slice::from_ref(&key)).is_empty() => {
+                self.ask = Some(Ask {
+                    id,
+                    keys: vec![key],
+                    losers: Vec::new(),
+                    reset: false,
+                });
+                cx.notify();
+            }
             Taken::Free | Taken::Own => {
                 let next = shortcuts::replace(&now, id, &key);
                 self.apply_shortcuts(next, cx);
@@ -11746,7 +11780,7 @@ impl SettingsWindow {
         let now = shortcuts::current();
         let keys = shortcuts::defaults(id);
         let losers = shortcuts::losers(&now, id, &keys);
-        if losers.is_empty() {
+        if losers.is_empty() && quick_with(id, &keys).is_empty() {
             self.ask = None;
             self.apply_shortcuts(shortcuts::reset_taking(&now, id), cx);
         } else {
@@ -11766,6 +11800,13 @@ impl SettingsWindow {
         let Some(ask) = self.ask.take() else {
             return;
         };
+        if !quick_with(ask.id, &ask.keys).is_empty() {
+            let mut actions = crate::quick_actions::current();
+            for key in &ask.keys {
+                actions = crate::quick_actions::without_key(actions, key, "");
+            }
+            self.keep_quick(actions, cx);
+        }
         let now = shortcuts::current();
         let next = if ask.reset {
             shortcuts::reset_taking(&now, ask.id)
@@ -13424,6 +13465,19 @@ mod provider_tests {
 
 /// A key being typed in Settings › Shortcuts, for `id`: `first` is the step typed so far
 /// of a two-step key (G, then I).
+/// The quick actions that lose their key when the shortcut `id` gets `keys`.
+fn quick_with(id: &str, keys: &[String]) -> Vec<crate::quick_actions::QuickAction> {
+    if !crate::shortcuts::in_mail(id) {
+        return Vec::new();
+    }
+    let mut all = crate::quick_actions::current();
+    all.retain(|action| {
+        let has = action.key.as_deref();
+        has.is_some_and(|has| keys.iter().any(|k| crate::shortcuts::clashes(k, has)))
+    });
+    all
+}
+
 /// A shortcut's keys field's stop id.
 fn keys_stop(id: &'static str) -> SharedString {
     SharedString::from(format!("sc-keys-{id}"))
