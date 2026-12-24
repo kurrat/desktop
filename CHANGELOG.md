@@ -34,6 +34,7 @@
 - **The Draft tag goes once the draft is sent.** Back in the inbox, the conversation could still say Draft. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **A reply you close shows in its conversation at once.** Its draft took ten seconds or more to appear there on a slow server. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **Drafts on a slow connection are saved, once.** On IMAP and Microsoft accounts, a draft the server had stored could be reported as not saved, and saving it again left two copies. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **A slow mail server no longer says you're offline.** When a server takes too long to answer, Nimbra now says so and names it, and a draft that was not saved gives its reason in your language. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **An email the server won't move stays in the list.** When the server refused to archive, delete or mark a conversation as spam, it left the inbox for a few minutes though it had never moved, and the error was gone before you could read it. The conversation now stays, and so does the error until you close it. Thanks, [kurrat](https://github.com/kurrat).
 
 ## [0.1.85] - 2026-12-24

@@ -621,6 +621,8 @@ pub(crate) fn error_text(error: &anyhow::Error) -> String {
             provider = provider,
             name = needs.0.name()
         )
+    } else if let Some(slow) = own::<mail::NoAnswer>(error) {
+        t!("errors-no-answer", host = slow.host.as_str())
     } else if own::<mail::Offline>(error).is_some() {
         t!("errors-offline")
     } else if own::<mail::SignedOut>(error).is_some() {

@@ -2177,6 +2177,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_slow_server_is_not_said_to_be_offline() {
+        // A reply that timed out: the engine keeps Offline under it, so it is tried again.
+        let slow = anyhow::Error::new(mail::Offline).context(mail::NoAnswer {
+            host: "imap.example.com".into(),
+        });
+        assert_eq!(
+            error_text(&slow),
+            t!("errors-no-answer", host = "imap.example.com").to_string()
+        );
+        assert_ne!(error_text(&slow), t!("errors-offline").to_string());
+    }
+
     fn row(id: &str, account: &str, timestamp_ms: i64) -> Mail {
         let mut row = crate::data::Row::from_summary(mail::Summary {
             id: id.into(),
