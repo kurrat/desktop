@@ -96,3 +96,5 @@ quick-sum-remove = 移除{ $tags }
 quick-sum-move = 移到{ $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = 更多内容见设置 › 快捷键
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = 编辑快速操作…

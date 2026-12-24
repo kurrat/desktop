@@ -309,48 +309,15 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// The screenshots (`NIMBRA_SCREEN=settings-quick-actions`, or `-edit` for the page): a
-    /// few actions on the sample's own folders and tags.
-    pub(super) fn quick_sample(&mut self, edit: bool, cx: &mut Context<Self>) {
-        let choices = self.owner.read(cx).quick_choices();
-        let name = |list: &[(String, String)], at: usize| list.get(at).map(|(n, _)| n.clone());
-        let tags: Vec<String> = (1..3).filter_map(|at| name(&choices.tags, at)).collect();
-        let actions = vec![
-            QuickAction {
-                id: "quick-1".into(),
-                name: "Newsletters".into(),
-                key: Some("q n".into()),
-                read: Some(true),
-                add_tags: tags,
-                then: Then::Move(name(&choices.folders, 2).unwrap_or_default()),
-                ..Default::default()
-            },
-            QuickAction {
-                id: "quick-2".into(),
-                name: "Waiting for a reply".into(),
-                key: Some("q w".into()),
-                star: Some(true),
-                remind: Some(Remind::NoReplyInThreeDays),
-                ..Default::default()
-            },
-            QuickAction {
-                id: "quick-3".into(),
-                name: "Read later".into(),
-                read: Some(false),
-                then: Then::Archive,
-                ..Default::default()
-            },
-        ];
-        quick_actions::set_current(actions);
-        if edit {
-            // Once the window shows its section, which closes a page under it.
-            let window = cx.weak_entity();
-            cx.defer(move |cx| {
-                window
-                    .update(cx, |this, cx| this.open_quick(Some("quick-1".into()), cx))
-                    .ok();
-            });
-        }
+    /// NIMBRA_SCREEN=settings-quick-actions-edit: the page of the sample's first one, once
+    /// the window shows its section, which closes a page under it.
+    pub(super) fn show_quick_sample(&mut self, cx: &mut Context<Self>) {
+        let window = cx.weak_entity();
+        cx.defer(move |cx| {
+            window
+                .update(cx, |this, cx| this.open_quick(Some("quick-1".into()), cx))
+                .ok();
+        });
     }
 
     // -------------------------------------------------------------- the page

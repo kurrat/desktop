@@ -102,3 +102,5 @@ quick-sum-remove = Hiq { $tags }
 quick-sum-move = Zhvendos te { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Më shumë te Preferencat › Shkurtoret
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Redakto veprimet e shpejta…

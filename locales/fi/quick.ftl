@@ -102,3 +102,5 @@ quick-sum-remove = Poista { $tags }
 quick-sum-move = Siirrä kansioon { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Lisää: Asetukset › Pikanäppäimet
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Muokkaa pikatoimintoja…

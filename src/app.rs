@@ -1695,6 +1695,8 @@ pub struct Nimbra {
     note_edits: Vec<note_card::NoteEdit>,
     /// What each item of the open Move to menu does.
     move_targets: Vec<MoveTarget>,
+    /// The quick actions their menu lists, by id (`Menu::Quick`).
+    menu_quick: Vec<String>,
     /// A thread to open once it appears in the list (from a clicked notification or a
     /// search result).
     open_when_listed: Option<mailbox::Wanted>,
@@ -1865,6 +1867,8 @@ pub struct Nimbra {
     shortcuts_on_start: bool,
     /// NIMBRA_SCREEN=more: the reading pane's ⋯ menu opens once the window is up.
     more_on_start: bool,
+    /// NIMBRA_SCREEN=quick-actions or quick-actions-bulk: their menu, the same.
+    quick_on_start: bool,
     /// NIMBRA_SCREEN=queue or queue-offline: Actions opens once the window is up.
     queue_on_start: bool,
     /// NIMBRA_SCREEN=queue-toast: the move's Undo pill, not Actions (screenshots).
@@ -2571,6 +2575,7 @@ impl Nimbra {
             _new_label_subscription: None,
             note_edits: Vec::new(),
             move_targets: Vec::new(),
+            menu_quick: Vec::new(),
             editor: None,
             editor_failed: false,
             certificates: Default::default(),
@@ -2731,6 +2736,7 @@ impl Nimbra {
             snooze_keys: None,
             shortcuts_on_start: screen == "shortcuts",
             more_on_start: screen == "more",
+            quick_on_start: screen.starts_with("quick-actions"),
             queue_on_start: screen.starts_with("queue") && screen != "queue-toast",
             queue_toast_on_start: screen == "queue-toast",
             send_later_on_start: match screen.as_str() {
@@ -3146,7 +3152,7 @@ impl Nimbra {
             }
         }
         // NIMBRA_SCREEN=bulk picks three threads (screenshots).
-        if screen == "bulk" {
+        if matches!(screen.as_str(), "bulk" | "quick-actions-bulk") {
             this.picked = this.visible().into_iter().take(3).collect();
         }
         // NIMBRA_SCREEN=update: a new version is ready, with its card (screenshots).
@@ -5809,6 +5815,11 @@ impl Nimbra {
         if std::mem::take(&mut self.more_on_start) {
             cx.defer_in(window, |this, window, cx| {
                 this.toggle_menu(Menu::More, window, cx)
+            });
+        }
+        if std::mem::take(&mut self.quick_on_start) {
+            cx.defer_in(window, |this, window, cx| {
+                this.toggle_menu(Menu::Quick, window, cx)
             });
         }
         if std::mem::take(&mut self.queue_toast_on_start)

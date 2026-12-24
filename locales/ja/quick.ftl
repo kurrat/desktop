@@ -96,3 +96,5 @@ quick-sum-remove = { $tags }を外す
 quick-sum-move = { $folder }に移動
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = 続きは設定 › ショートカットで
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = クイックアクションを編集…

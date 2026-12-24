@@ -96,3 +96,5 @@ quick-sum-remove = { $tags } 제거
 quick-sum-move = { $folder }(으)로 이동
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = 설정 › 단축키에서 더 보기
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = 빠른 동작 편집…

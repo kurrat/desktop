@@ -524,6 +524,85 @@ fn an_account_never_opened_is_left_and_said_so() {
     assert_eq!(there(&servers[1], "h1"), ["STARRED", "later"]);
 }
 
+/// Opens the toolbar's quick actions menu and picks from it with the arrow keys and Return.
+fn pick_from_menu(nimbra: &Entity<Nimbra>, row: usize, cx: &mut gpui::VisualTestContext) {
+    cx.update(|window, cx| nimbra.update(cx, |n, cx| n.toggle_menu(Menu::Quick, window, cx)));
+    cx.run_until_parked();
+    let menu: gpui::AnyWindowHandle = nimbra
+        .read_with(cx, |n, _| {
+            (n.menu_window.map(Into::into)).or(n.menu_inline.as_ref().map(|m| m.2))
+        })
+        .expect("the menu opens");
+    let keys = format!("{}enter", "down ".repeat(row + 1));
+    cx.cx.simulate_keystrokes(menu, &keys);
+    cx.run_until_parked();
+}
+
+#[test]
+fn the_toolbars_menu_runs_the_one_picked_on_every_picked_conversation() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, ids, nimbra, cx) = both_connected(&mut app, &servers);
+    both_listed(&nimbra, &ids, cx);
+    let star = QuickAction {
+        star: Some(true),
+        ..action("Star")
+    };
+    let tag = QuickAction {
+        id: "quick-2".into(),
+        add_tags: vec!["Urgent".into()],
+        ..action("Urgent")
+    };
+    crate::quick_actions::set_current(vec![star, tag]);
+    nimbra.update(cx, |n, _| {
+        let rows = ["w0", "h0"].map(|id| row(n, id));
+        n.selected = rows[0];
+        n.reader_idle = false;
+        n.picked = rows.into_iter().collect();
+    });
+    pick_from_menu(&nimbra, 1, cx);
+    for (server, id) in [(&servers[0], "w0"), (&servers[1], "h0")] {
+        let labels = there(server, id);
+        assert!(labels.contains(&"urgent".to_string()), "{id}: {labels:?}");
+        assert!(!labels.contains(&"STARRED".to_string()), "{id}: {labels:?}");
+    }
+    // After them, the way to change them.
+    assert!(nimbra.read_with(cx, |n, _| n.settings_window.is_none()));
+    pick_from_menu(&nimbra, 2, cx);
+    assert!(nimbra.read_with(cx, |n, _| n.settings_window.is_some()));
+}
+
+#[test]
+fn the_toolbars_button_is_there_once_there_is_a_quick_action() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    let button = |cx: &mut gpui::VisualTestContext| {
+        super::a11y_tests::redraw(cx);
+        let tree = super::a11y_tests::A11yTree::of(cx);
+        let toolbar = tree.expect("Toolbar", &t!("actions-menu-conversation-a11y"));
+        let name = t!("settings-quick-actions");
+        tree.descendants(&toolbar)
+            .iter()
+            .any(|n| n.role() == "Button" && n.label() == Some(name.as_ref()))
+    };
+    super::a11y_tests::screen_reader_on(cx);
+    nimbra.update(cx, |n, cx| {
+        n.selected = row(n, "w0");
+        n.reader_idle = false;
+        cx.notify();
+    });
+    crate::quick_actions::set_current(Vec::new());
+    assert!(!button(cx));
+    crate::quick_actions::set_current(vec![action("Star")]);
+    assert!(button(cx));
+    // Not where they do nothing.
+    nimbra.read_with(cx, |n, _| assert!(n.quick_button()));
+    show(&nimbra, View::Trash, cx);
+    nimbra.read_with(cx, |n, _| assert!(!n.quick_button()));
+    crate::quick_actions::set_current(Vec::new());
+}
+
 fn to_github() -> QuickAction {
     QuickAction {
         then: Then::Move("GitHub".into()),

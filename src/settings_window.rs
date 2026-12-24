@@ -975,8 +975,8 @@ impl SettingsWindow {
             titled_in: crate::i18n::language(),
             _subscriptions: subscriptions,
         };
-        if screen.starts_with("settings-quick-actions") {
-            window.quick_sample(screen.ends_with("edit"), cx);
+        if screen == "settings-quick-actions-edit" {
+            window.show_quick_sample(cx);
         }
         window
     }

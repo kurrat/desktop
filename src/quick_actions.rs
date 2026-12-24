@@ -221,6 +221,11 @@ pub fn set_current(actions: Vec<QuickAction>) {
     }
 }
 
+/// Whether there is one, asked at every draw.
+pub fn any() -> bool {
+    CURRENT.read().is_ok_and(|a| !a.is_empty())
+}
+
 pub fn find(id: &str) -> Option<QuickAction> {
     CURRENT.read().ok()?.iter().find(|a| a.id == id).cloned()
 }
@@ -271,7 +276,12 @@ fn path() -> Option<PathBuf> {
 /// The actions saved on this computer. Missing or unreadable: none.
 pub fn load() -> Vec<QuickAction> {
     if !crate::window_frame::kept() {
-        return Vec::new();
+        let screen = std::env::var("NIMBRA_SCREEN").unwrap_or_default();
+        return if screen.contains("quick-actions") {
+            sample()
+        } else {
+            Vec::new()
+        };
     }
     let Some(bytes) = path().and_then(|path| std::fs::read(path).ok()) else {
         return Vec::new();
@@ -280,6 +290,37 @@ pub fn load() -> Vec<QuickAction> {
         eprintln!("nimbra: the quick actions file could not be read");
         Vec::new()
     })
+}
+
+/// The screenshots' (`NIMBRA_SCREEN=quick-actions` and the like), on the folders and tags
+/// the sample offers (`Nimbra::quick_choices`).
+fn sample() -> Vec<QuickAction> {
+    vec![
+        QuickAction {
+            id: "quick-1".into(),
+            name: "Newsletters".into(),
+            key: Some("q n".into()),
+            read: Some(true),
+            add_tags: vec!["Reading".into(), "Travel".into()],
+            then: Then::Move("Newsletters".into()),
+            ..Default::default()
+        },
+        QuickAction {
+            id: "quick-2".into(),
+            name: "Waiting for a reply".into(),
+            key: Some("q w".into()),
+            star: Some(true),
+            remind: Some(Remind::NoReplyInThreeDays),
+            ..Default::default()
+        },
+        QuickAction {
+            id: "quick-3".into(),
+            name: "Read later".into(),
+            read: Some(false),
+            then: Then::Archive,
+            ..Default::default()
+        },
+    ]
 }
 
 /// One save at a time, so the last change is the one on disk.

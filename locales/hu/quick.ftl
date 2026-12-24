@@ -100,3 +100,5 @@ quick-sum-remove = Eltávolítás: { $tags }
 quick-sum-move = Áthelyezés ide: { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Továbbiak: Beállítások › Billentyűparancsok
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Gyorsműveletek szerkesztése…

@@ -215,7 +215,8 @@ impl Nimbra {
             } else {
                 word(&t!("list-select-all"))
             };
-        let narrow = width < super::reading::worded_bulk(extra, cx);
+        let quick = if self.quick_button() { 32. } else { 0. };
+        let narrow = width < super::reading::worded_bulk(extra, cx) + quick;
         let words = |label: String, color: Hsla| {
             div()
                 .flex_none()
@@ -530,6 +531,16 @@ impl Nimbra {
                                         this.toggle_menu(Menu::MoveTo, window, cx)
                                     })),
                             )
+                            .when(self.quick_button(), |d| {
+                                d.child(
+                                    action("bulk-quick", "zap", t!("settings-quick-actions"))
+                                        .relative()
+                                        .child(menus::anchor_for(&self.menu_anchors, Menu::Quick))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_menu(Menu::Quick, window, cx)
+                                        })),
+                                )
+                            })
                             .when(inbox_like && !self.is_demo(), |d| {
                                 d.child(action("bulk-snooze", "clock", t!("list-snooze")).on_click(
                                     cx.listener(|this, event: &gpui::ClickEvent, window, cx| {

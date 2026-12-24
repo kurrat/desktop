@@ -99,3 +99,5 @@ quick-sum-remove = Fjern { $tags }
 quick-sum-move = Flyt til { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Flere i Indstillinger › Genveje
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Rediger hurtighandlinger…

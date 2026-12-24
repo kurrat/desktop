@@ -81,11 +81,19 @@ impl Nimbra {
     /// Whether a quick action has something to act on here: not in Drafts, Scheduled, Spam
     /// or Trash.
     pub(super) fn quick_ready(&self) -> bool {
+        self.quick_here() && !self.targets().is_empty()
+    }
+
+    /// Whether the toolbars show the quick actions' button: once there is one.
+    pub(super) fn quick_button(&self) -> bool {
+        self.quick_here() && crate::quick_actions::any()
+    }
+
+    fn quick_here(&self) -> bool {
         !matches!(
             self.mailbox.base(),
             View::Drafts | View::Scheduled | View::Spam | View::Trash
         ) && !self.in_scheduled()
-            && !self.targets().is_empty()
     }
 
     /// Runs the quick action `id` on the open or picked conversations.

@@ -729,7 +729,8 @@ impl Render for MessageWindow {
         let width = from_screen(crate::csd::content_size(window).width);
 
         // As the main window's toolbar (`reading.rs`): the actions as words, then icons.
-        let worded = width >= toolbar_width(true, cx);
+        let quick = self.owner.read(cx).quick_button();
+        let worded = width >= toolbar_width(true, cx) + if quick { 32. } else { 0. };
         // Where this window's menu buttons are, for their menus to open under them.
         let anchors = self.owner.read(cx).menu_anchors.clone();
         let action = |name: &'static str, word: SharedString, label: SharedString, id: usize| {
@@ -891,6 +892,23 @@ impl Render for MessageWindow {
                         })
                     })),
             )
+            .when(quick, |d| {
+                d.child(
+                    icon_button(&t, "zap")
+                        .id("message-window-quick")
+                        .accessibility_id("message-window-quick")
+                        .relative()
+                        .child(menus::anchor_for(&anchors, Menu::Quick))
+                        .press(&t)
+                        .role(gpui::Role::Button)
+                        .labelled_tip(t.dark, t!("settings-quick-actions"), "")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.on_thread(window, cx, |n, window, cx| {
+                                n.toggle_menu(Menu::Quick, window, cx)
+                            })
+                        })),
+                )
+            })
             .child(
                 icon_button(&t, "more")
                     .id("message-window-more")

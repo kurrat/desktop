@@ -87,3 +87,4 @@ quick-sum-add = { $tags } hinzufügen
 quick-sum-remove = { $tags } entfernen
 quick-sum-move = Nach { $folder } verschieben
 quick-sheet-more = Mehr in Einstellungen › Kurzbefehle
+quick-menu-edit = Schnellaktionen bearbeiten …

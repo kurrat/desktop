@@ -106,3 +106,5 @@ quick-sum-remove = Прибрати { $tags }
 quick-sum-move = Перемістити до { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Решта: Параметри › Скорочення
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Редагувати швидкі дії…

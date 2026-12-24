@@ -102,3 +102,5 @@ quick-sum-remove = Αφαίρεση: { $tags }
 quick-sum-move = Μετακίνηση σε { $folder }
 # The ? window, after nine quick actions: the rest ("+3" stands before it).
 quick-sheet-more = Περισσότερες: Ρυθμίσεις › Συντομεύσεις
+# Last in the quick actions menu of the toolbar: opens Settings › Shortcuts.
+quick-menu-edit = Επεξεργασία γρήγορων ενεργειών…

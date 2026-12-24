@@ -2952,8 +2952,8 @@ impl Nimbra {
         })
     }
 
-    /// Mark as read or unread, Star (lit when `starred`), Label, Move to and More: the
-    /// reading toolbar's icons on its right, for the open thread or the picked ones. No
+    /// Mark as read or unread, Star (lit when `starred`), Label, Move to, quick actions (once there is one)
+    /// and More: the reading toolbar's icons on its right, for the open thread or the picked ones. No
     /// Label where they are in folders.
     pub(super) fn last_actions(
         &self,
@@ -3043,6 +3043,25 @@ impl Nimbra {
                     cx.listener(|this, _, window, cx| this.toggle_menu(Menu::MoveTo, window, cx)),
                 ),
         )
+        .when(self.quick_button(), |d| {
+            d.child(
+                icon_button(t, "zap")
+                    .id("quick-actions")
+                    .accessibility_id("reader-quick-actions")
+                    .aria_expanded(self.menu == Some(Menu::Quick))
+                    .relative()
+                    .child(menus::anchor_for(&self.menu_anchors, Menu::Quick))
+                    .press(t)
+                    .role(gpui::Role::Button)
+                    .labelled_tip(t.dark, t!("settings-quick-actions"), "")
+                    .when(self.menu == Some(Menu::Quick), |d| d.bg(t.selected))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.toggle_menu(Menu::Quick, window, cx)
+                        }),
+                    ),
+            )
+        })
         .child(
             icon_button(t, "more")
                 .id("more")
@@ -3069,8 +3088,9 @@ impl Nimbra {
         // drops them); replying is each message's own (its header's buttons, R, A and F). A narrow
         // pane also drops the previous and next arrows (the list, J and K do that too). Show
         // original is in More actions (and V).
-        let narrow =
-            pane_w < worded_toolbar(self.mailbox.base() == View::Drafts && !self.is_demo(), cx);
+        let narrow = pane_w
+            < worded_toolbar(self.mailbox.base() == View::Drafts && !self.is_demo(), cx)
+                + if self.quick_button() { 32. } else { 0. };
         let visible = self.visible();
         let pos = visible
             .iter()
