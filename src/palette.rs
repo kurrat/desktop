@@ -119,9 +119,10 @@ const PALETTE_PAD: f32 = super::finder::FINDER_PAD;
 /// The height of a row of the bar.
 const PALETTE_ROW: f32 = 36.;
 
-/// How well `query` matches `text`: its characters in order, case aside, each one found
-/// as early as it can be. `None` when they are not all there; else a score (higher is
-/// better: runs of characters, the starts of words and an early first match count) and
+/// How well `query` matches `text`: its characters in order, case aside, from wherever in
+/// the text they match best ("personal" is the name in "Go to Space Personal", not the "p"
+/// of "Space" and what follows). `None` when they are not all there; else a score (higher
+/// is better: runs of characters, the starts of words and an early first match count) and
 /// the byte offsets of the characters matched.
 pub(super) fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let wanted: Vec<char> = query
@@ -129,37 +130,51 @@ pub(super) fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
         .filter(|c| !c.is_whitespace())
         .flat_map(char::to_lowercase)
         .collect();
-    if wanted.is_empty() {
+    let Some(first) = wanted.first() else {
         return Some((0, Vec::new()));
+    };
+    let mut best: Option<(i32, Vec<usize>)> = None;
+    for (start, ch) in text.chars().enumerate() {
+        if !ch.to_lowercase().eq(std::iter::once(*first)) {
+            continue;
+        }
+        // Not all there from here: nor from any place after it.
+        let Some(found) = fuzzy_from(&wanted, text, start) else {
+            break;
+        };
+        // As good from two places: the first.
+        if best.as_ref().is_none_or(|(score, _)| found.0 > *score) {
+            best = Some(found);
+        }
     }
+    best
+}
+
+/// `fuzzy` with the first character matched at the character `start` of `text`, and each
+/// after it as early as it can be.
+fn fuzzy_from(wanted: &[char], text: &str, start: usize) -> Option<(i32, Vec<usize>)> {
     let mut lit = Vec::with_capacity(wanted.len());
-    let mut score = 0;
-    let mut next = 0;
-    let mut previous: Option<(usize, char)> = None;
+    let mut score = -(start.min(20) as i32);
+    let mut previous: Option<char> = None;
     let mut last_lit: Option<usize> = None;
     for (index, (at, ch)) in text.char_indices().enumerate() {
-        if next == wanted.len() {
+        let Some(next) = wanted.get(lit.len()) else {
             break;
-        }
-        let starts_word = previous.is_none_or(|(_, p)| !p.is_alphanumeric());
-        if ch.to_lowercase().eq(std::iter::once(wanted[next])) {
+        };
+        if index >= start && ch.to_lowercase().eq(std::iter::once(*next)) {
             score += 1;
-            if starts_word {
+            if previous.is_none_or(|p| !p.is_alphanumeric()) {
                 score += 8;
             }
-            if last_lit == Some(index.wrapping_sub(1)) {
+            if last_lit.is_some_and(|last| last + 1 == index) {
                 score += 5;
-            }
-            if next == 0 {
-                score -= index.min(20) as i32;
             }
             lit.push(at);
             last_lit = Some(index);
-            next += 1;
         }
-        previous = Some((at, ch));
+        previous = Some(ch);
     }
-    (next == wanted.len()).then_some((score, lit))
+    (lit.len() == wanted.len()).then_some((score, lit))
 }
 
 /// `rows` that match `query`, best first (a stable sort: equal ones keep their order),
@@ -212,6 +227,7 @@ pub(super) fn view_icon(view: View) -> &'static str {
         View::Important => "pulse",
         View::Snoozed => "clock",
         View::Scheduled => "clock-arrow-up",
+        View::Screener => "eye",
         View::Drafts => "draft",
         View::Sent => "send",
         View::Done => "done",
@@ -313,9 +329,13 @@ impl Nimbra {
         cx.notify();
     }
 
-    /// The commands, mailboxes and labels `query` finds, and a search of mail for it.
+    /// The commands, mailboxes and labels `query` finds, and a search of mail for it. With
+    /// nothing typed, where to go is what the sidebar shows; words find what is folded away
+    /// or hidden there too.
     fn command_rows(&self, query: &str) -> Vec<PaletteRow> {
-        let open = !self.targets().is_empty() && !self.in_scheduled();
+        let words = query.trim();
+        // As in the menu bar, not with a conversation only first in line, none open or lit.
+        let open = !self.aimless() && !self.targets().is_empty() && !self.in_scheduled();
         let folders = self.targets_in_folders();
         let ai_on = crate::ai::settings::load().ready();
         let row = |icon: &'static str, label: String, key: SharedString, run| PaletteRow {
@@ -474,7 +494,13 @@ impl Nimbra {
             }
         }
         let (own, every) = (self.label_holders(false), self.label_holders(true));
-        for sidebar_row in self.sidebar_now().rows() {
+        let sidebar = self.sidebar_now();
+        let places = if words.is_empty() {
+            sidebar.rows()
+        } else {
+            sidebar.every_row()
+        };
+        for sidebar_row in places {
             let (icon, label, hint) = match &sidebar_row {
                 SidebarRow::AllInboxes => (
                     "inbox",
@@ -529,7 +555,6 @@ impl Nimbra {
             go_row.hint = hint;
             go.push(go_row);
         }
-        let words = query.trim();
         let mut rows = Vec::new();
         // The notice's button, first while the notice shows (`notices`).
         let notice = self.shown_notice_action().map(|(text, action)| PaletteRow {
@@ -1101,6 +1126,16 @@ mod tests {
         let early = fuzzy("in", "Inbox").unwrap().0;
         let late = fuzzy("in", "Move to inbox").unwrap().0;
         assert!(early > late);
+    }
+
+    #[test]
+    fn a_name_is_matched_where_it_is_not_from_a_letter_before_it() {
+        let (_, lit) = fuzzy("personal", "Go to Space Personal").unwrap();
+        assert_eq!(lit, (12..20).collect::<Vec<_>>());
+        // No better further on: the first.
+        assert_eq!(fuzzy("a", "xa xa").unwrap().1, vec![1]);
+        // Byte offsets, past letters of more than one.
+        assert_eq!(fuzzy("b", "éb").unwrap().1, vec![2]);
     }
 
     #[test]

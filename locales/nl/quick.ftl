@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } heeft geen tag “{ $tag }”
-       *[other] { $accounts } hebben geen tag “{ $tag }”
+        [one] { $accounts } heeft geen label “{ $tag }”
+       *[other] { $accounts } hebben geen label “{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } wordt nu gebruikt door { $names }. Bij het bewaren wor
 quick-steps = Stappen
 quick-step-read = Gelezen of ongelezen
 quick-step-star = Ster
-quick-step-add-tags = Voeg tags toe
-quick-step-remove-tags = Verwijder tags
+quick-step-add-tags = Voeg labels toe
+quick-step-remove-tags = Verwijder labels
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Herinner me
 quick-no-reminder = Geen herinnering
@@ -81,9 +81,9 @@ quick-mark-read = Markeer als gelezen
 quick-mark-unread = Markeer als ongelezen
 quick-star-on = Markeer met ster
 quick-star-off = Verwijder ster
-quick-choose-tag = Kies een tag…
-quick-no-tags = Nog geen tags
-quick-all-tags = Geen andere tags
+quick-choose-tag = Kies een label…
+quick-no-tags = Nog geen labels
+quick-all-tags = Geen andere labels
 # The ✕ on a tag in the list.
 quick-tag-off = Haal “{ $tag }” van de lijst
 quick-then-stay = Laat het staan

@@ -19,7 +19,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts }에 “{ $tag }” 태그가 없음
+       *[other] { $accounts }에 “{ $tag }” 라벨이 없음
     }
 quick-not-connected =
     { $count ->
@@ -59,8 +59,8 @@ quick-key-used = { $key } 키는 현재 { $names }에서 사용 중입니다. �
 quick-steps = 단계
 quick-step-read = 읽음 또는 읽지 않음
 quick-step-star = 별표
-quick-step-add-tags = 태그 추가
-quick-step-remove-tags = 태그 제거
+quick-step-add-tags = 라벨 추가
+quick-step-remove-tags = 라벨 제거
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = 알림
 quick-no-reminder = 알림 없음
@@ -75,9 +75,9 @@ quick-mark-read = 읽음으로 표시
 quick-mark-unread = 읽지 않음으로 표시
 quick-star-on = 별표 표시
 quick-star-off = 별표 제거
-quick-choose-tag = 태그 선택…
-quick-no-tags = 아직 태그가 없음
-quick-all-tags = 다른 태그가 없음
+quick-choose-tag = 라벨 선택…
+quick-no-tags = 아직 라벨이 없음
+quick-all-tags = 다른 라벨이 없음
 # The ✕ on a tag in the list.
 quick-tag-off = 목록에서 “{ $tag }” 빼기
 quick-then-stay = 그 자리에 두기

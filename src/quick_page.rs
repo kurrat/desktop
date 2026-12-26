@@ -81,7 +81,15 @@ impl SettingsWindow {
             "quick-new",
             "settings-quick-actions",
             "settings-quick-actions-detail",
-            keywords = ["macro", "steps", "several", "automation", "rule"]
+            keywords = [
+                "macro",
+                "steps",
+                "several",
+                "automation",
+                "rule",
+                "label",
+                "folder"
+            ]
         );
         let actions = quick_actions::current();
         let count = actions.len();
@@ -344,6 +352,7 @@ impl SettingsWindow {
             let mut input =
                 TextInput::translated(cx, || t!("quick-name-placeholder"), t.faint, t.violet);
             input.tab_moves_focus();
+            input.set_label(t!("quick-name"));
             input.set(text, usize::MAX, cx);
             input
         });
@@ -502,6 +511,11 @@ impl SettingsWindow {
         steps.push(self.quick_remind(t, &action, cx));
         steps.extend(self.quick_then(t, &action, &choices, cx));
         let ready = self.quick_ready(cx).is_some();
+        let named = !draft.name.read(cx).text().trim().is_empty();
+        let needs = match named && action.then == Then::Move(String::new()) {
+            true => t!("quick-choose-folder"),
+            false => t!("quick-needs"),
+        };
         let foot = div()
             .flex()
             .items_center()
@@ -532,10 +546,10 @@ impl SettingsWindow {
                     div()
                         .id("quick-needs")
                         .role(Role::Label)
-                        .aria_label(t!("quick-needs"))
+                        .aria_label(needs.clone())
                         .flex_1()
                         .min_w(dp(0.))
-                        .child(meta(t!("quick-needs"), t.text3)),
+                        .child(meta(needs, t.text3)),
                 )
             });
         vec![
@@ -751,6 +765,7 @@ impl SettingsWindow {
             t,
             id,
             &title,
+            &detail,
             free.is_empty(),
             &options,
             None,
@@ -839,6 +854,7 @@ impl SettingsWindow {
             t,
             "quick-remind",
             &title,
+            &t!("quick-remind-detail"),
             false,
             &options,
             None,
@@ -916,6 +932,7 @@ impl SettingsWindow {
             t,
             "quick-folder",
             &title,
+            &detail,
             false,
             &options,
             Some(tree),

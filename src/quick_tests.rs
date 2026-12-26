@@ -288,7 +288,7 @@ fn with_none_done_only_the_reason_is_said() {
     run(&nimbra, &["w0", "h0"], &odd, cx);
     assert_eq!(
         notice(&nimbra, cx),
-        "2 left as they were: me@work.example and me@home.example have no tag “Nowhere”."
+        "2 left as they were: me@work.example and me@home.example have no label “Nowhere”."
     );
     nimbra.read_with(cx, |n, _| assert!(!n.can_undo() && n.undo_window.is_none()));
     let asked = [servers[0].asked(), servers[1].asked()].concat();
@@ -1146,4 +1146,276 @@ fn run_missing_folder(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext)
     crate::quick_actions::set_current(vec![nowhere.clone()]);
     nimbra.update(cx, |n, cx| n.run_quick_action(&nowhere.id, cx));
     cx.run_until_parked();
+}
+
+/// Undo is of the list it was made in: a search has other rows, so it has nothing to take
+/// back (and never half of it, the reminder without the inbox).
+#[test]
+fn a_search_ends_undo_whole() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    let later = QuickAction {
+        star: Some(true),
+        ..reminding(Remind::TomorrowMorning)
+    };
+    run(&nimbra, &["w0"], &later, cx);
+    let done = there(&servers[0], "w0");
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("w1".into(), usize::MAX, cx));
+        n.run_search(cx);
+        assert!(!n.can_undo());
+        n.undo(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(there(&servers[0], "w0"), done);
+    assert_eq!(snoozed(&nimbra, cx), [("w0".to_string(), false)]);
+}
+
+/// The list was read anew and has no row for it any more: Undo still takes back all of it.
+#[test]
+fn undo_brings_back_one_no_longer_listed() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    let file = QuickAction {
+        remind: Some(Remind::TomorrowMorning),
+        ..github()
+    };
+    run(&nimbra, &["w0"], &file, cx);
+    nimbra.update(cx, |n, _| {
+        let row = row(n, "w0");
+        n.mails.remove(row);
+        n.done.remove(row);
+        n.history.clear();
+        n.history_groups.clear();
+        n.selected = 0;
+    });
+    undo(&nimbra, cx);
+    assert_eq!(there(&servers[0], "w0"), ["INBOX", "UNREAD"]);
+    assert!(snoozed(&nimbra, cx).is_empty());
+}
+
+/// Undo pressed while the action is still being sent goes out after it, wherever it was run.
+#[test]
+fn undo_never_overtakes_the_action() {
+    for view in [View::Starred, View::Inbox] {
+        for ticks in 0..14 {
+            let mut app = gpui::TestAppContext::single();
+            let servers = servers();
+            let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+            show(&nimbra, view, cx);
+            crate::quick_actions::set_current(vec![github()]);
+            nimbra.update(cx, |n, cx| {
+                n.selected = row(n, "w1");
+                n.reader_idle = false;
+                n.run_quick_action("quick-1", cx);
+            });
+            for _ in 0..ticks {
+                cx.executor().tick();
+            }
+            undo(&nimbra, cx);
+            let before = ["INBOX", "STARRED", "later"];
+            assert_eq!(there(&servers[0], "w1"), before, "{view:?}, {ticks}");
+            assert_eq!(here(&nimbra, "w1", cx).0, before, "{view:?}, {ticks}");
+        }
+    }
+}
+
+#[test]
+fn undone_offline_nothing_of_it_is_left_once_connected() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    servers[0].offline.store(true, Ordering::SeqCst);
+    run(&nimbra, &["w0", "w1"], &github(), cx);
+    undo(&nimbra, cx);
+    servers[0].offline.store(false, Ordering::SeqCst);
+    for _ in 0..60 {
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+    }
+    assert_eq!(there(&servers[0], "w0"), ["INBOX", "UNREAD"]);
+    assert_eq!(there(&servers[0], "w1"), ["INBOX", "STARRED", "later"]);
+}
+
+/// Another mailbox is open by the time the server refuses it: it is taken back all the same.
+#[test]
+fn refused_after_another_mailbox_was_opened_it_is_taken_back() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    let steps = QuickAction {
+        add_tags: vec!["Urgent".into()],
+        then: Then::Archive,
+        ..reminding(Remind::TomorrowMorning)
+    };
+    crate::quick_actions::set_current(vec![steps]);
+    servers[0].refused_threads.lock().unwrap().push("w0".into());
+    nimbra.update(cx, |n, cx| {
+        n.selected = row(n, "w0");
+        n.reader_idle = false;
+        n.run_quick_action("quick-1", cx);
+        // As the other mailbox does once it is on screen.
+        n.forget_undo();
+        assert!(!n.can_undo());
+        n.select_mailbox(View::Snoozed, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(there(&servers[0], "w0"), ["INBOX", "UNREAD"]);
+    assert!(snoozed(&nimbra, cx).is_empty());
+}
+
+#[test]
+fn a_folder_refused_outside_the_inbox_takes_back_the_other_steps() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Starred, cx);
+    // The server does not know it any more, so it refuses the folder.
+    servers[0].threads.lock().unwrap().retain(|t| t.id != "w3");
+    let file = QuickAction {
+        remind: Some(Remind::TomorrowMorning),
+        ..to_github()
+    };
+    run(&nimbra, &["w3"], &file, cx);
+    assert!(snoozed(&nimbra, cx).is_empty());
+    let (labels, listed) = here(&nimbra, "w3", cx);
+    assert!(listed);
+    assert_eq!(labels, ["STARRED", "UNREAD"]);
+    nimbra.read_with(cx, |n, _| assert!(!n.can_undo()));
+}
+
+/// Read in one account and not in the other: only the copy the action marked is unread again.
+#[test]
+fn undo_leaves_the_copies_the_action_did_not_change() {
+    let mut app = gpui::TestAppContext::single();
+    let (servers, _one, nimbra, cx) = combined(&mut app);
+    // The shown account's copy was read and the other's starred before.
+    for (at, change) in [
+        (None, mail::Change::MarkRead),
+        (Some(0), mail::Change::Star),
+    ] {
+        nimbra.update(cx, |n, _| {
+            let row = row(n, "both");
+            n.mails[row].flag_copy(at, change);
+        });
+    }
+    let set = |server: usize, edit: fn(&mut Vec<String>)| {
+        let mut threads = servers[server].threads.lock().unwrap();
+        let thread = threads.iter_mut().find(|t| t.id == "both").expect("there");
+        edit(&mut thread.labels);
+    };
+    set(0, |labels| labels.retain(|l| l != "UNREAD"));
+    set(1, |labels| labels.push("STARRED".into()));
+    let mark = QuickAction {
+        read: Some(true),
+        star: Some(true),
+        ..action("Mark")
+    };
+    run(&nimbra, &["both"], &mark, cx);
+    for fake in &servers {
+        assert_eq!(there(fake, "both"), ["INBOX", "STARRED"]);
+    }
+    undo(&nimbra, cx);
+    assert_eq!(there(&servers[0], "both"), ["INBOX"]);
+    assert_eq!(there(&servers[1], "both"), ["INBOX", "STARRED", "UNREAD"]);
+    nimbra.read_with(cx, |n, _| {
+        let mail = &n.mails[row(n, "both")];
+        assert!(mail.unread && mail.starred);
+        assert!(!mail.raw_unread() && !mail.raw_starred());
+    });
+}
+
+#[test]
+fn retry_from_another_mailbox_keeps_the_failed_action() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    servers[0].refused_threads.lock().unwrap().push("w0".into());
+    run(&nimbra, &["w0", "w2"], &github(), cx);
+    servers[0].refused_threads.lock().unwrap().clear();
+    let retry = |cx: &mut gpui::VisualTestContext| {
+        nimbra.update(cx, |n, cx| {
+            let rows = queue::Rows::of(&n.jobs, false, Vec::new(), n.history_groups.len());
+            let press = rows.now[0].press.clone().expect("Retry");
+            assert!(matches!(press, queue::Press::Retry(_)));
+            n.queue_press(press, cx);
+        });
+        cx.run_until_parked();
+    };
+    show(&nimbra, View::Snoozed, cx);
+    retry(cx);
+    assert_eq!(there(&servers[0], "w0"), ["INBOX", "UNREAD"]);
+    assert_eq!(
+        notice(&nimbra, cx),
+        t!("actions-not-in-mailbox").to_string()
+    );
+    show(&nimbra, View::Inbox, cx);
+    retry(cx);
+    let done = ["STARRED", "github", "todo", "urgent"];
+    assert_eq!(there(&servers[0], "w0"), done);
+}
+
+/// On Gmail, where a folder is a label too.
+#[test]
+fn on_gmail_a_label_is_put_on_and_a_move_undone() {
+    let mut app = gpui::TestAppContext::single();
+    let fake = Fake::new("me@gmail.example");
+    let now = chrono::Utc::now().timestamp_millis();
+    fake.labels.lock().unwrap().extend([
+        mail::Label::new("github", "GitHub"),
+        mail::Label::new("bills", "Bills"),
+    ]);
+    fake.add(Fake::thread("g0", &["INBOX", "UNREAD"], now));
+    fake.add(Fake::thread("filed", &["STARRED", "github"], now - 60_000));
+    let (_one, nimbra, cx) = super::app_tests::signed_in(&mut app, fake.clone());
+    nimbra.read_with(cx, |n, _| {
+        assert_eq!(n.kind_of(&n.account_id), Some(AccountKind::Gmail));
+    });
+    show(&nimbra, View::Inbox, cx);
+    let file = QuickAction {
+        read: Some(true),
+        add_tags: vec!["Bills".into()],
+        ..to_github()
+    };
+    run(&nimbra, &["g0"], &file, cx);
+    assert_eq!(there(&fake, "g0"), ["bills", "github"]);
+    undo(&nimbra, cx);
+    assert_eq!(there(&fake, "g0"), ["INBOX", "UNREAD"]);
+    // A deleted message keeps its labels there: nothing says another one is left.
+    show(&nimbra, View::Starred, cx);
+    nimbra.update(cx, |n, _| {
+        let row = row(n, "filed");
+        n.mails[row].labels.push("TRASH".into());
+    });
+    run(&nimbra, &["filed"], &file, cx);
+    assert_eq!(there(&fake, "filed"), ["STARRED", "github"]);
+}
+
+/// An imported backup's quick actions are there at once, with their keys.
+#[test]
+fn an_imported_backup_brings_its_quick_actions() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    let star = QuickAction {
+        key: Some("ctrl-alt-9".into()),
+        star: Some(true),
+        ..action("Star")
+    };
+    crate::quick_actions::set_current(vec![star.clone()]);
+    let bytes = nimbra.read_with(cx, |n, _| n.backup_file(&HashMap::new()).expect("exported"));
+    let file = nimbra_core::backup::Backup::read(&bytes).expect("a backup");
+    crate::quick_actions::set_current(vec![action("Here before")]);
+    nimbra.update(cx, |n, cx| n.import_backup(&file, cx));
+    cx.run_until_parked();
+    assert_eq!(crate::quick_actions::current(), [star]);
+    crate::quick_actions::set_current(Vec::new());
 }

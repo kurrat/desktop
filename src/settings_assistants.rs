@@ -1091,6 +1091,10 @@ fn did(name: &str, tool: &str) -> String {
         "update_draft" => t!("settings-assistants-did-edit-draft", name = name),
         "delete_draft" => t!("settings-assistants-did-delete-draft", name = name),
         "send_draft" => t!("settings-assistants-did-send", name = name),
+        "list_filters" => t!("settings-assistants-did-filters", name = name),
+        // Only the user's yes adds or deletes one.
+        "create_filter" => t!("settings-assistants-did-add-filter", name = name),
+        "delete_filter" => t!("settings-assistants-did-delete-filter", name = name),
         _ => return format!("{name} · {tool}"),
     };
     said.to_string()

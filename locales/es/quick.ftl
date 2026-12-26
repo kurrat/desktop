@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } no tiene la marca «{ $tag }»
-       *[other] { $accounts } no tienen la marca «{ $tag }»
+        [one] { $accounts } no tiene la etiqueta «{ $tag }»
+       *[other] { $accounts } no tienen la etiqueta «{ $tag }»
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } ya se usa en: { $names }. Al guardar, pasa a esta acci
 quick-steps = Pasos
 quick-step-read = Leído o no leído
 quick-step-star = Estrella
-quick-step-add-tags = Añadir marcas
-quick-step-remove-tags = Quitar marcas
+quick-step-add-tags = Añadir etiquetas
+quick-step-remove-tags = Quitar etiquetas
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Recordarme
 quick-no-reminder = Sin recordatorio
@@ -81,9 +81,9 @@ quick-mark-read = Marcar como leído
 quick-mark-unread = Marcar como no leído
 quick-star-on = Destacar
 quick-star-off = Quitar estrella
-quick-choose-tag = Elegir una marca…
-quick-no-tags = Aún no hay marcas
-quick-all-tags = No hay más marcas
+quick-choose-tag = Elegir una etiqueta…
+quick-no-tags = Aún no hay etiquetas
+quick-all-tags = No hay más etiquetas
 # The ✕ on a tag in the list.
 quick-tag-off = Quitar «{ $tag }» de la lista
 quick-then-stay = Dejarla donde está

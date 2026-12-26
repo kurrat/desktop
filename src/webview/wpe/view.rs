@@ -47,9 +47,10 @@ fn dark_surface() -> (f64, f64, f64) {
 }
 
 /// Whether WebKit must draw the mail on the GPU: the processor draws everything else the
-/// same (`glue.c`), but flattens 3D (perspective, turns out of the page) and leaves out the
-/// blur of `backdrop-filter`. Only what is written as CSS counts, not the word "perspective"
-/// in a sentence; nor does `translateZ`, which moves nothing without a perspective.
+/// same (`glue.c`), but flattens 3D (perspective, turns out of the page), shows a turned
+/// card's hidden back, and leaves out the blur of `backdrop-filter`. Only what is written as
+/// CSS counts, not the word "perspective" in a sentence; nor does `translateZ`, which moves
+/// nothing without a perspective, or `backface-visibility` with nothing turned.
 fn needs_gpu(html: &str) -> bool {
     let html = html.to_ascii_lowercase();
     [
@@ -65,6 +66,13 @@ fn needs_gpu(html: &str) -> bool {
     ]
     .iter()
     .any(|css| html.contains(css))
+        || html.contains("backface-visibility") && html.contains("rotate:")
+}
+
+/// The points WebKit scrolls for a line of a wheel, over a view `width` wide: worked out as
+/// it does, since rounding differently is a point too many at some widths.
+fn line_points(width: i32) -> f32 {
+    f64::from(width).powf(2. / 3.).floor() as f32
 }
 
 /// The main thread's side of a view, shared with what draws it and its events (`super`).
@@ -74,6 +82,8 @@ pub(super) struct Shared {
     pub(super) loaded: Box<dyn Fn()>,
     pub(super) ended: Box<dyn Fn()>,
     pub(super) hovered: Box<dyn Fn(Option<String>)>,
+    /// Told of a press of the main button in the email.
+    told_pressed: Box<dyn Fn()>,
     /// The account of the mail shown, for the `mailto:` links in it.
     pub(super) account: RefCell<Option<String>>,
     /// This view's mark, for the pages it darkens (`mark`).
@@ -86,6 +96,8 @@ pub(super) struct Shared {
     zoom: Cell<f32>,
     /// The view's size as last given, in points.
     given: Cell<(i32, i32)>,
+    /// What is left of the sideways scrolling until it makes a whole point (`whole_points`).
+    sideways: Cell<f32>,
     /// Asked to be on screen (`set_visible`), and whether WebKit was told it is.
     shown: Cell<bool>,
     visible: Cell<bool>,
@@ -256,8 +268,7 @@ impl WpeView {
         loaded: impl Fn() + 'static,
         ended: impl Fn() + 'static,
         hovered: impl Fn(Option<String>) + 'static,
-        // The app draws the page: its window's own presses reach the app.
-        _pressed: impl Fn() + 'static,
+        pressed: impl Fn() + 'static,
     ) -> Option<Self> {
         if !super::installed() {
             return None;
@@ -298,6 +309,7 @@ impl WpeView {
             loaded: Box::new(loaded),
             ended: Box::new(ended),
             hovered: Box::new(hovered),
+            told_pressed: Box::new(pressed),
             account: RefCell::new(None),
             mark,
             darkened: Cell::new(false),
@@ -305,6 +317,7 @@ impl WpeView {
             scale: Cell::new(scale),
             zoom: Cell::new(1.),
             given: Cell::new((1, 1)),
+            sideways: Cell::new(0.),
             shown: Cell::new(false),
             visible: Cell::new(false),
             last: Cell::new(None),
@@ -474,6 +487,24 @@ impl WpeView {
         answer(None);
     }
 
+    /// Where the pointer is in `window`, while the main button pressed in the email is down.
+    pub fn held_at(&self, window: &gpui::Window) -> Option<gpui::Point<Pixels>> {
+        let held = self.shared.pressed.get() & button_bit(button(MouseButton::Left)) != 0;
+        held.then(|| window.mouse_position())
+    }
+
+    /// Says where the pointer held at `at` is in the email now that it has scrolled under it.
+    /// WebKit selects again to where it last had the pointer, which has scrolled away: with
+    /// the hand still, the text selected since was let go of.
+    pub fn hold_at(&self, at: gpui::Point<Pixels>) {
+        let s = &self.shared;
+        let (x, y) = s.local(at);
+        let mods = modifiers(&Modifiers::default(), s.pressed.get());
+        s.send(move |fns, view| unsafe {
+            (fns.nimbra_wpe_view_pointer)(view, 2, x, y, 0, 0, mods)
+        });
+    }
+
     /// Runs one of the app's own fixed scripts in the page (`LINKS`, `mark_link`); `answer`
     /// gets what it returns. Never a script made from the mail.
     pub fn run_script(&self, script: &str, answer: impl Fn(String) + Send + 'static) {
@@ -545,6 +576,14 @@ impl WpeView {
             // send keys to it, so the app could not take them back (`Nimbra::render`).
             // Its next paint makes another.
             self.shared.focus.borrow_mut().take();
+            // WebKit is told the pointer left it, which a hidden email no longer hears
+            // (`listen`): shown again, it would not say when the pointer is on the same link.
+            if self.shared.inside.replace(false) {
+                // SAFETY: a live view.
+                self.shared.send(|fns, view| unsafe {
+                    (fns.nimbra_wpe_view_pointer)(view, 3, -1., -1., 0, 0, 0)
+                });
+            }
         }
         self.shared.shown.set(visible);
         self.update_visible();
@@ -652,6 +691,9 @@ impl WpeView {
             }
             let button = button(event.button);
             s.pressed.set(s.pressed.get() | button_bit(button));
+            if event.button == MouseButton::Left {
+                (s.told_pressed)();
+            }
             if event.button == MouseButton::Right {
                 s.right_click.set(event.position);
             }
@@ -701,7 +743,7 @@ impl WpeView {
         // Sideways only: up and down is the conversation's, which the event goes on to.
         let (s, over) = (self.shared.clone(), hitbox);
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble || !over.is_hovered(window) {
+            if phase != DispatchPhase::Bubble || !over.should_handle_scroll(window) {
                 return;
             }
             let (dx, dy, precise) = match event.delta {
@@ -711,12 +753,16 @@ impl WpeView {
             if dx.abs() <= dy.abs() {
                 return;
             }
+            cx.stop_propagation();
+            let dx = s.whole_points(dx, precise != 0);
+            if dx == 0. {
+                return;
+            }
             let (x, y) = s.local(event.position);
             let mods = modifiers(&event.modifiers, 0);
             s.send(move |fns, view| unsafe {
                 (fns.nimbra_wpe_view_scroll)(view, dx as f64, 0., precise, x, y, mods)
             });
-            cx.stop_propagation();
         });
         // Keys the app has no use for, while the email has the keyboard.
         let s = self.shared.clone();
@@ -753,6 +799,21 @@ impl Shared {
         } else {
             (1., 1., 1.)
         }
+    }
+
+    /// `dx` of a sideways scroll, only as much of it as moves the page by whole points; the
+    /// rest waits for the next. Drawing without the GPU, WebKit rounds down where the page is
+    /// after each step, and on Wayland a wheel's notch comes in some 25 of them.
+    fn whole_points(&self, dx: f32, precise: bool) -> f32 {
+        // WebKit's points for 1: fixed for a touchpad, by the view's width for a wheel's line.
+        let one = if precise {
+            2.5
+        } else {
+            line_points(self.given.get().0)
+        };
+        let points = self.sideways.get() + dx * one;
+        self.sideways.set(points.fract());
+        points.trunc() / one
     }
 
     fn send(&self, work: impl FnOnce(&'static super::Fns, loader::View) + Send + 'static) {
@@ -924,6 +985,7 @@ mod tests {
             "transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)",
             "transform-style:preserve-3d",
             "-webkit-backdrop-filter:blur(4px)",
+            "rotate: y 180deg; backface-visibility: hidden",
         ] {
             assert!(needs_gpu(&format!("<p style=\"{css}\">Sale</p>")), "{css}");
         }
@@ -931,10 +993,18 @@ mod tests {
             "",
             "<p>A new perspective (ours) on 3D-printing</p>",
             "<p style=\"transform:rotate(3deg) translate3d(0,0,0) translateZ(0);filter:blur(1px)\">Sale</p>",
+            "<p style=\"-webkit-backface-visibility:hidden;transform:translateZ(0)\">Sale</p>",
             "<style>@keyframes a{to{opacity:0}} p{animation:a 1s infinite}</style><p>Sale</p>",
         ] {
             assert!(!needs_gpu(html), "{html}");
         }
+    }
+
+    #[test]
+    fn a_wheels_line_is_as_many_points_as_webkit_makes_it() {
+        // Whole powers fall just short of themselves in WebKit's arithmetic: not 100, 64, 81.
+        assert_eq!([1000, 512, 729].map(line_points), [99., 63., 80.]);
+        assert_eq!(line_points(1), 1.);
     }
 
     #[test]

@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] ο λογαριασμός { $accounts } δεν έχει σήμανση «{ $tag }»
-       *[other] οι λογαριασμοί { $accounts } δεν έχουν σήμανση «{ $tag }»
+        [one] ο λογαριασμός { $accounts } δεν έχει ετικέτα «{ $tag }»
+       *[other] οι λογαριασμοί { $accounts } δεν έχουν ετικέτα «{ $tag }»
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = Το { $key } χρησιμοποιείται από: { $names }
 quick-steps = Βήματα
 quick-step-read = Αναγνωσμένο ή μη αναγνωσμένο
 quick-step-star = Αστέρι
-quick-step-add-tags = Προσθήκη σημάνσεων
-quick-step-remove-tags = Αφαίρεση σημάνσεων
+quick-step-add-tags = Προσθήκη ετικετών
+quick-step-remove-tags = Αφαίρεση ετικετών
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Υπενθύμιση
 quick-no-reminder = Χωρίς υπενθύμιση
@@ -81,9 +81,9 @@ quick-mark-read = Σήμανση ως αναγνωσμένου
 quick-mark-unread = Σήμανση ως μη αναγνωσμένου
 quick-star-on = Αστέρι
 quick-star-off = Αφαίρεση αστεριού
-quick-choose-tag = Επιλογή σήμανσης…
-quick-no-tags = Δεν υπάρχουν ακόμη σημάνσεις
-quick-all-tags = Δεν υπάρχουν άλλες σημάνσεις
+quick-choose-tag = Επιλογή ετικέτας…
+quick-no-tags = Δεν υπάρχουν ακόμη ετικέτες
+quick-all-tags = Δεν υπάρχουν άλλες ετικέτες
 # The ✕ on a tag in the list.
 quick-tag-off = Αφαίρεση «{ $tag }» από τη λίστα
 quick-then-stay = Παραμονή στη θέση της

@@ -446,6 +446,21 @@ impl Jobs {
         self.list.retain(|job| job.id != id);
     }
 
+    /// `account` was signed out or turned off: none of its threads is listed any more. One
+    /// still on its way only loses its name, as its answer (or cancel) is yet to come.
+    pub(super) fn forget_account(&mut self, account: &str) {
+        for job in &mut self.list {
+            job.threads.retain_mut(|((of, _), thread)| {
+                if of == account {
+                    thread.from.clear();
+                    thread.subject.clear();
+                }
+                of != account || thread.pending > 0
+            });
+        }
+        self.list.retain(|job| !job.threads.is_empty());
+    }
+
     /// Those on their way or waiting their turn.
     pub(super) fn active(&self) -> impl Iterator<Item = &Job> {
         self.list
@@ -655,14 +670,17 @@ pub(super) enum Pill {
     },
     /// Offline, with what the pill says (`offline_label`).
     Offline(String),
+    /// The same, but not offline as far as is known: a server slow to answer, or a try not
+    /// made yet.
+    Waiting(String),
     /// Threads that could not move, until they are retried.
     Failed { threads: usize, moves: bool },
 }
 
 impl Pill {
-    pub(super) fn of(jobs: &Jobs, offline: Option<String>) -> Option<Pill> {
-        if let Some(label) = offline {
-            return Some(Pill::Offline(label));
+    pub(super) fn of(jobs: &Jobs, waiting: Option<Pill>) -> Option<Pill> {
+        if waiting.is_some() {
+            return waiting;
         }
         let active: Vec<&Job> = jobs.active().collect();
         if !active.is_empty() {
@@ -705,7 +723,7 @@ impl Pill {
                 done = *done,
                 total = *total
             ),
-            Pill::Offline(label) => label.clone().into(),
+            Pill::Offline(label) | Pill::Waiting(label) => label.clone().into(),
             Pill::Failed { threads, moves } => failed_line(*threads, *moves),
         }
         .to_string()
@@ -880,14 +898,27 @@ pub(super) fn waiting_rows(
         .collect()
 }
 
-/// The messages waiting to be sent, in one row: they go by themselves once online, so
-/// there is nothing to press.
-fn waiting_mail_row(messages: usize, whose: Option<&str>) -> Option<Row> {
+/// The messages waiting to be sent, in one row. `cancel`: some can still be called back.
+fn waiting_mail_row(messages: usize, cancel: bool, whose: Option<&str>) -> Option<Row> {
     (messages > 0).then(|| Row {
         icon: "send",
         alert: false,
         title: t!("compose-send").to_string(),
         count: t!("queue-count", done = 0, total = messages).to_string(),
+        line: whose.map_or(Line::None, |whose| Line::Note(whose.to_string())),
+        press: cancel.then_some(Press::CancelMail),
+        job: None,
+    })
+}
+
+/// The drafts that wait to be saved, in one row: they are saved by themselves once online,
+/// so there is nothing to press.
+fn waiting_drafts_row(drafts: usize, whose: Option<&str>) -> Option<Row> {
+    (drafts > 0).then(|| Row {
+        icon: "draft",
+        alert: false,
+        title: t!("compose-save-draft").to_string(),
+        count: t!("queue-count", done = 0, total = drafts).to_string(),
         line: whose.map_or(Line::None, |whose| Line::Note(whose.to_string())),
         press: None,
         job: None,
@@ -912,6 +943,8 @@ pub(super) enum Press {
     Undo,
     /// Takes a kind of change out of an account's offline queue, and puts its threads back.
     CancelWaiting(String, outbox::Action),
+    /// Calls back the shown account's messages waiting to be sent: they go to Drafts.
+    CancelMail,
     CancelAll,
     /// Shows an action's threads in place of the list.
     Open(u64),
@@ -957,8 +990,10 @@ pub(super) struct Detail {
 pub(super) struct Rows {
     pub(super) now: Vec<Row>,
     pub(super) done: Vec<Row>,
-    /// Offline: the header says these wait to go online.
+    /// Offline: the header says why these wait (`why`).
     pub(super) offline: bool,
+    /// What these wait for; empty when it is not known.
+    pub(super) why: SharedString,
     /// An action's threads, shown in place of the rest.
     pub(super) detail: Option<Detail>,
 }
@@ -1038,6 +1073,7 @@ impl Rows {
             now,
             done,
             offline,
+            why: t!("queue-waiting-online"),
             detail,
         }
     }
@@ -1047,7 +1083,12 @@ impl Rows {
         self.now.iter().any(|row| {
             matches!(
                 row.press,
-                Some(Press::Cancel(_) | Press::CancelWaiting(..) | Press::Retry(_))
+                Some(
+                    Press::Cancel(_)
+                        | Press::CancelWaiting(..)
+                        | Press::CancelMail
+                        | Press::Retry(_)
+                )
             )
         })
     }
@@ -1215,7 +1256,18 @@ impl Nimbra {
     /// could not move.
     pub(super) fn queue_pill(&self) -> Option<Pill> {
         let offline = self.offline || self.away_changes() > 0;
-        Pill::of(&self.jobs, offline.then(|| self.offline_label()))
+        let waiting = offline.then(|| {
+            let label = self.offline_label();
+            let nothing = self.outbox.changes.is_empty()
+                && self.mail_to_go() + self.drafts_to_go() == 0
+                && self.away_changes() == 0;
+            match self.why_waiting() {
+                Some(Unreached::Offline) => Pill::Offline(label),
+                None if nothing => Pill::Offline(label),
+                _ => Pill::Waiting(label),
+            }
+        });
+        Pill::of(&self.jobs, waiting)
     }
 
     /// How many changes wait in the offline queues of the accounts not shown.
@@ -1257,13 +1309,21 @@ impl Nimbra {
                 .flatten();
             let shown = Waiting::of(&self.outbox.changes);
             // Messages first, as the Offline pill counts them.
-            waiting.extend(waiting_mail_row(self.waiting_mail().count(), whose));
+            let cancel = self.can_cancel_mail();
+            waiting.extend(waiting_mail_row(self.mail_to_go(), cancel, whose));
+            waiting.extend(waiting_drafts_row(self.drafts_to_go(), whose));
             waiting.extend(self.waiting_rows_of(&self.account_id, &shown, whose));
         }
         for (account, email, queued) in away {
             waiting.extend(self.waiting_rows_of(account, queued, Some(email)));
         }
-        Rows::of(&self.jobs, self.offline, waiting, self.history_groups.len())
+        let mut rows = Rows::of(&self.jobs, self.offline, waiting, self.history_groups.len());
+        match self.unreached.get(&self.account_id) {
+            Some(Unreached::Offline) => {}
+            Some(Unreached::Slow(name)) => rows.why = t!("sidebar-slow", name = name.as_str()),
+            None => rows.why = SharedString::default(),
+        }
+        rows
     }
 
     fn waiting_rows_of(&self, account: &str, waiting: &Waiting, whose: Option<&str>) -> Vec<Row> {
@@ -1394,6 +1454,7 @@ impl Nimbra {
                 self.undo(cx);
             }
             Press::CancelWaiting(account, action) => self.cancel_waiting(account, &action, cx),
+            Press::CancelMail => self.cancel_mail(cx),
             Press::Open(job) => self.jobs.open = Some(job),
             Press::Back => self.jobs.open = None,
             Press::CancelThread(job, (account, thread)) => {
@@ -1410,6 +1471,7 @@ impl Nimbra {
                         Some(Press::CancelWaiting(account, action)) => {
                             self.cancel_waiting(account, &action, cx)
                         }
+                        Some(Press::CancelMail) => self.cancel_mail(cx),
                         _ => {}
                     }
                 }
@@ -1438,6 +1500,7 @@ impl Nimbra {
         };
         let kind = job.kind.clone();
         let failed = job.failed();
+        let count = failed.len();
         let rows: Vec<usize> = failed
             .iter()
             .filter_map(|(account, thread)| self.row_of(thread, account))
@@ -1449,24 +1512,28 @@ impl Nimbra {
             .into_iter()
             .filter(|(account, thread)| self.row_of(thread, account).is_none())
             .collect();
-        self.jobs.forget(id);
-        // A quick action sets what is not so already: run again on those listed.
+        // A quick action sets what is not so already: run again on those listed. With one
+        // that is not, it stays in the queue, to be tried again where all of them are.
         if let Kind::Quick {
             action, reminded, ..
         } = &kind
         {
+            if rows.len() < count {
+                self.notice = Some(t!("actions-not-in-mailbox"));
+                cx.notify();
+                return;
+            }
+            self.jobs.forget(id);
             let only: Vec<usize> = reminded
                 .iter()
                 .filter_map(|(account, thread)| self.row_of(thread, account))
                 .collect();
-            if !away.is_empty() {
-                self.notice = Some(t!("actions-not-in-mailbox"));
-            }
             if !rows.is_empty() {
                 self.run_quick(action, rows, &only, cx);
             }
             return;
         }
+        self.jobs.forget(id);
         if !away.is_empty() {
             let change = match &kind {
                 Kind::Change(change) => *change,
@@ -1656,7 +1723,7 @@ impl Nimbra {
         removed: bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(undo) = change.inverse() {
+        if let Some(undo) = super::kept::opposite(change) {
             self.relabel_kept(account, id, undo);
         }
         if removed {
@@ -1783,12 +1850,15 @@ impl Toast {
 /// how far the actions are. `words` false: only its icon, in a circle.
 pub(super) fn pill_view(t: &Theme, pill: &Pill, words: bool) -> Div {
     let (bg, border, color) = match pill {
-        Pill::Offline(_) => (t.amber.opacity(0.12), t.amber.opacity(0.3), t.amber),
+        Pill::Offline(_) | Pill::Waiting(_) => {
+            (t.amber.opacity(0.12), t.amber.opacity(0.3), t.amber)
+        }
         Pill::Failed { .. } => (t.rose.opacity(0.12), t.rose.opacity(0.3), t.rose),
         Pill::Running { .. } => (t.hover, t.border_strong, t.text2),
     };
     let lead: AnyElement = match pill {
         Pill::Offline(_) => icon("wifi-off", 16., color).into_any_element(),
+        Pill::Waiting(_) => icon("clock", 16., color).into_any_element(),
         Pill::Failed { .. } => icon("alert", 16., color).into_any_element(),
         Pill::Running { .. } => ring(t, pill.progress(), 14.).into_any_element(),
     };
@@ -2040,8 +2110,8 @@ pub(super) fn queue_card(
                                 .id("queue-title")
                                 .role(gpui::Role::Heading)
                                 .aria_label(t!("queue-title"))
-                                .when(rows.offline, |d| {
-                                    d.aria_description(t!("queue-waiting-online"))
+                                .when(rows.offline && !rows.why.is_empty(), |d| {
+                                    d.aria_description(rows.why.clone())
                                 })
                                 .flex_none()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -2049,7 +2119,7 @@ pub(super) fn queue_card(
                                 .child(t!("queue-title")),
                         )
                         // Said once here, rather than under each row that waits.
-                        .when(rows.offline, |d| {
+                        .when(rows.offline && !rows.why.is_empty(), |d| {
                             d.child(
                                 div()
                                     .min_w(dp(0.))
@@ -2057,7 +2127,7 @@ pub(super) fn queue_card(
                                     .whitespace_nowrap()
                                     .text_ellipsis()
                                     .text_color(t.text3)
-                                    .child(format!("· {}", t!("queue-waiting-online"))),
+                                    .child(format!("· {}", rows.why)),
                             )
                         }),
                 )
@@ -2557,7 +2627,7 @@ mod tests {
             })
         );
         assert!(matches!(
-            Pill::of(&jobs, Some("Offline".into())),
+            Pill::of(&jobs, Some(Pill::Offline("Offline".into()))),
             Some(Pill::Offline(_))
         ));
     }
@@ -2781,8 +2851,8 @@ mod tests {
 
     #[test]
     fn messages_waiting_to_be_sent_have_a_row() {
-        assert!(waiting_mail_row(0, None).is_none());
-        let row = waiting_mail_row(2, None).expect("a row");
+        assert!(waiting_mail_row(0, false, None).is_none());
+        let row = waiting_mail_row(2, false, None).expect("a row");
         assert_eq!((row.icon, row.line, row.press), ("send", Line::None, None));
         assert_eq!(
             row.count,

@@ -5,11 +5,15 @@
 //!
 //! Every setting someone can change in Settings goes in the file. Left out on purpose:
 //! what assistants may do (a file must never grant access to mail), Apple Contacts (each
-//! Mac's own permission), and state that is no setting (where windows sit, what was seen).
+//! Mac's own permission), Gatekeeper (it holds mail back from the moment it is turned on, and
+//! is kept with each account's mail, as blocked senders are), and state that is no setting
+//! (where windows sit, what was seen).
 
 use super::*;
+use crate::store::Store;
 use gpui::Role;
-use nimbra_core::backup::{self, Backup, Plan};
+use nimbra_core::backup::{self, Backup, FilterPlan, Plan};
+use nimbra_core::filters::{self, Filter};
 
 /// A file picked to import, read and checked, waiting for the dialog's answer.
 pub(super) struct Import {
@@ -32,9 +36,62 @@ const AI: &str = "ai";
 const NOTES: &str = "notes";
 const DISPLAY: &str = "display";
 
+/// The stores the accounts' filters are kept in (`Nimbra::filter_stores`).
+struct FilterStores {
+    open: HashMap<String, Arc<Store>>,
+    /// The sample mail: no store of a real account is opened.
+    only_open: bool,
+}
+
+impl FilterStores {
+    /// An account's store: the one open, or opened now (an account signed out or off).
+    /// Blocking: may wait on the keychain.
+    fn store(&self, id: &str) -> Option<Arc<Store>> {
+        if let Some(store) = self.open.get(id) {
+            return Some(store.clone());
+        }
+        if self.only_open {
+            return None;
+        }
+        Store::open_quietly(id).ok().map(Arc::new)
+    }
+
+    /// The filters of `accounts` (id, address) by id, and the addresses of those whose
+    /// store could not be opened. Blocking, as `store`.
+    fn read(&self, accounts: &[(String, String)]) -> (HashMap<String, Vec<Filter>>, Vec<String>) {
+        let mut all = HashMap::new();
+        let mut unread = Vec::new();
+        for (id, email) in accounts {
+            match self.store(id) {
+                Some(store) => drop(all.insert(id.clone(), filters::list(&store))),
+                None if self.only_open => {}
+                None => unread.push(email.clone()),
+            }
+        }
+        (all, unread)
+    }
+}
+
 impl Nimbra {
-    /// This Mac's backup file, as bytes.
-    pub(in crate::app) fn backup_file(&self) -> anyhow::Result<Vec<u8>> {
+    /// The accounts' stores, for their filters: those open, and the way to the others.
+    fn filter_stores(&self) -> FilterStores {
+        FilterStores {
+            open: self
+                .settings
+                .accounts
+                .iter()
+                .filter_map(|a| Some((a.id.clone(), self.store_of(&a.id)?)))
+                .collect(),
+            only_open: self.is_demo(),
+        }
+    }
+
+    /// This Mac's backup file, as bytes, with each account's `filters` by its id
+    /// (`FilterStores::read`).
+    pub(in crate::app) fn backup_file(
+        &self,
+        filters: &HashMap<String, Vec<Filter>>,
+    ) -> anyhow::Result<Vec<u8>> {
         let app = app_values(&AppPart {
             shortcuts: Some(crate::shortcuts::current()),
             quick_actions: Some(crate::quick_actions::current()),
@@ -45,7 +102,7 @@ impl Nimbra {
             scrollbars: Some(crate::scrollbars::ScrollbarPrefs {
                 shown: crate::scrollbars::shown(),
             }),
-            tray: Some(crate::tray::prefs()),
+            tray: Some(crate::tray::for_backup()),
             saving: Some(self.save_to.clone()),
             ai: Some(crate::ai::settings::load().for_backup()),
             notes: crate::notes::read(|notes| notes.for_backup(note_accounts(&self.settings))),
@@ -54,7 +111,9 @@ impl Nimbra {
                 interface_size: Some(crate::ui::interface_size(self.settings.interface_zoom)),
             }),
         })?;
-        backup::export(&self.settings, app)
+        backup::export_with(&self.settings, app, |id| {
+            filters.get(id).cloned().unwrap_or_default()
+        })
     }
 
     /// Puts a backup in place, and in effect at once.
@@ -65,9 +124,7 @@ impl Nimbra {
         backup.apply(&mut next);
         // Those that do more than keep a value go through their own setters first.
         self.set_theme(next.theme, cx);
-        self.settings.custom_colors = next.custom_colors.clone();
-        crate::theme::set_custom(next.custom_colors.clone());
-        self.set_theme_colors(next.theme_colors, cx);
+        self.replace_colors(next.theme_colors, next.custom_colors.clone(), cx);
         self.set_interface_zoom(next.interface_zoom, cx);
         self.set_text_size(next.reader_text, cx);
         self.set_avatar_sources(next.avatar_sources.clone(), cx);
@@ -133,7 +190,7 @@ impl Nimbra {
             crate::scrollbars::set_shown(prefs.shown);
         }
         if let Some(prefs) = part.tray {
-            crate::tray::set_prefs(prefs);
+            crate::tray::import(prefs);
         }
         if let Some(to) = part.saving {
             self.set_save_to(to.here(), cx);
@@ -247,9 +304,36 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Export…: the system's Save dialog, then the file.
+    /// Export…: the accounts' filters read, then the system's Save dialog, then the file.
     fn export_settings(&mut self, cx: &mut Context<Self>) {
-        let bytes = match self.owner.read(cx).backup_file() {
+        let owner = self.owner.read(cx);
+        let stores = owner.filter_stores();
+        let accounts: Vec<(String, String)> = owner
+            .settings
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), a.email.clone()))
+            .collect();
+        cx.spawn(async move |this, cx| {
+            let (filters, unread) = cx
+                .background_executor()
+                .spawn(async move { stores.read(&accounts) })
+                .await;
+            this.update(cx, |this, cx| this.export_with(&filters, unread, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// The Save dialog and the file, with the accounts' `filters`; those of `unread` could
+    /// not be read, which is said.
+    fn export_with(
+        &mut self,
+        filters: &HashMap<String, Vec<Filter>>,
+        unread: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let bytes = match self.owner.read(cx).backup_file(filters) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.note(
@@ -278,7 +362,7 @@ impl SettingsWindow {
                 .spawn(async move { std::fs::write(&path, bytes) })
                 .await;
             this.update(cx, |this, cx| match written {
-                Ok(()) => this.note(t!("settings-backup-saved", name = &name), cx),
+                Ok(()) => this.note(saved_note(&name, &unread), cx),
                 Err(error) => this.note(
                     t!(
                         "settings-backup-not-saved",
@@ -314,13 +398,27 @@ impl SettingsWindow {
                 return;
             };
             let name = file_name(&path);
+            let Ok((settings, stores)) = this.update(cx, |this, cx| {
+                let owner = this.owner.read(cx);
+                (owner.settings.clone(), owner.filter_stores())
+            }) else {
+                return;
+            };
             let read = cx
                 .background_executor()
-                .spawn(async move { read_backup(&path) })
+                .spawn(async move {
+                    let backup = read_backup(&path)?;
+                    let plan = backup.plan_with(&settings, |id| {
+                        stores
+                            .store(id)
+                            .map(|store| filters::list(&store))
+                            .unwrap_or_default()
+                    });
+                    Ok::<_, String>((backup, plan))
+                })
                 .await;
             this.update(cx, |this, cx| match read {
-                Ok(backup) => {
-                    let plan = backup.plan(&this.owner.read(cx).settings);
+                Ok((backup, plan)) => {
                     this.confirm_import = Some(Import { backup, plan, name });
                     this.dialog_return = Some(this.stops.handle("backup-import", cx));
                     this.pending_focus = Some(this.dialog_focus.clone());
@@ -347,7 +445,29 @@ impl SettingsWindow {
         self.dialog_closed();
         self.owner
             .update(cx, |n, cx| n.import_backup(&import.backup, cx));
-        self.note(imported_note(&import.plan, &import.name), cx);
+        let note = imported_note(&import.plan, &import.name);
+        self.note(note.clone(), cx);
+        if import.backup.accounts.iter().all(|a| a.filters.is_empty()) {
+            return;
+        }
+        // The accounts as they are now: those the file added have their ids.
+        let owner = self.owner.read(cx);
+        let (settings, stores) = (owner.settings.clone(), owner.filter_stores());
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move { import.backup.add_filters(&settings, |id| stores.store(id)) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.read_filters(cx);
+                let left = filters_left_out(&done);
+                if !left.is_empty() {
+                    this.note(note + &left, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// "Replace your settings?": what the file brings, Cancel and Replace.
@@ -617,6 +737,23 @@ fn replace_detail(plan: &Plan, name: &str, spaces: usize) -> String {
         detail.push(' ');
         detail.push_str(&t!("settings-backup-replace-spaces", n = spaces));
     }
+    let count = |of: fn(&FilterPlan) -> usize| plan.filters.iter().map(of).sum::<usize>();
+    let (added, trash) = (count(|f| f.added), count(|f| f.trash));
+    if added > 0 {
+        detail.push(' ');
+        detail.push_str(&t!("settings-backup-replace-filters", n = added));
+    }
+    if trash > 0 {
+        detail.push(' ');
+        detail.push_str(&t!("settings-backup-replace-filters-trash", n = trash));
+    }
+    if plan.templates.added > 0 {
+        detail.push(' ');
+        detail.push_str(&t!(
+            "settings-backup-replace-templates",
+            n = plan.templates.added
+        ));
+    }
     detail
 }
 
@@ -643,6 +780,50 @@ fn imported_note(plan: &Plan, name: &str) -> String {
         note.push_str(&t!(
             "settings-backup-imported-added",
             accounts = listed(&plan.added)
+        ));
+    }
+    if plan.templates.skipped > 0 {
+        note.push(' ');
+        note.push_str(&t!(
+            "settings-backup-imported-templates-skipped",
+            n = plan.templates.skipped
+        ));
+    }
+    note
+}
+
+/// What follows that once the file's filters are in, by what was `done`: those that could
+/// not be added. Empty when all were.
+fn filters_left_out(done: &[FilterPlan]) -> String {
+    let mut left = String::new();
+    let skipped: usize = done.iter().map(|f| f.skipped).sum();
+    if skipped > 0 {
+        left.push(' ');
+        left.push_str(&t!("settings-backup-imported-filters-skipped", n = skipped));
+    }
+    let failed: Vec<String> = done
+        .iter()
+        .filter(|f| f.failed)
+        .map(|f| f.email.clone())
+        .collect();
+    if !failed.is_empty() {
+        left.push(' ');
+        left.push_str(&t!(
+            "settings-backup-imported-filters-failed",
+            accounts = listed(&failed)
+        ));
+    }
+    left
+}
+
+/// What Settings says once the backup is saved as `name`, without the filters of `unread`.
+fn saved_note(name: &str, unread: &[String]) -> String {
+    let mut note = t!("settings-backup-saved", name = name).to_string();
+    if !unread.is_empty() {
+        note.push(' ');
+        note.push_str(&t!(
+            "settings-backup-saved-without-filters",
+            accounts = listed(unread)
         ));
     }
     note
@@ -737,7 +918,92 @@ mod tests {
             accounts: owned(accounts),
             added: owned(added),
             missing: owned(missing),
+            ..Plan::default()
         }
+    }
+
+    #[test]
+    fn filters_added_are_said_before_and_those_left_out_after() {
+        let of = |email: &str, added, trash, skipped, failed| FilterPlan {
+            email: email.into(),
+            added,
+            trash,
+            skipped,
+            failed,
+        };
+        let mut plan = plan(&[], &[], &[]);
+        let before = |plan: &Plan| replace_detail(plan, "b.json", 0);
+        assert!(!before(&plan).contains("filter"));
+        plan.filters = vec![of("a@x.example", 1, 0, 0, false)];
+        assert!(before(&plan).ends_with(" It adds 1 filter to yours."));
+        plan.filters.push(of("b@x.example", 2, 1, 1, false));
+        assert!(
+            before(&plan).ends_with(" It adds 3 filters to yours. 1 of them moves mail to Trash.")
+        );
+        assert_eq!(filters_left_out(&[of("a@x.example", 3, 1, 0, false)]), "");
+        assert_eq!(
+            filters_left_out(&[
+                of("a@x.example", 0, 0, 2, false),
+                of("b@x.example", 0, 0, 0, true)
+            ]),
+            " 2 filters could not be added. The filters of b@x.example could not be added."
+        );
+        assert_eq!(
+            saved_note("b.json", &["a@x.example".into()]),
+            "Saved as “b.json”. Keep it somewhere safe. The filters of a@x.example could not \
+             be read, so they are not in it."
+        );
+    }
+
+    #[test]
+    fn filters_go_into_a_file_and_come_back_in_the_stores_of_their_accounts() {
+        let store = Arc::new(Store::temp());
+        let made = Filter {
+            query: "from:shop".into(),
+            star: true,
+            ..Filter::default()
+        };
+        filters::save(&store, made).unwrap();
+        // Only those open, as in the sample mail: no account's own store is opened.
+        let stores = |store: &Arc<Store>| FilterStores {
+            open: [("k1".to_string(), store.clone())].into(),
+            only_open: true,
+        };
+        let settings = with_accounts(&["k1", "k2"]);
+        let accounts: Vec<_> = settings
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), a.email.clone()))
+            .collect();
+        let (filters, unread) = stores(&store).read(&accounts);
+        assert!(unread.is_empty());
+        assert_eq!(filters.keys().collect::<Vec<_>>(), ["k1"]);
+        let bytes = backup::export_with(&settings, Default::default(), |id| {
+            filters.get(id).cloned().unwrap_or_default()
+        })
+        .unwrap();
+        let backup = Backup::read(&bytes).unwrap();
+        let empty = Arc::new(Store::temp());
+        let here = stores(&empty);
+        let done = backup.add_filters(&settings, |id| here.store(id));
+        assert_eq!(done.len(), 1);
+        assert_eq!((done[0].added, done[0].failed), (1, false));
+        assert_eq!(filters::list(&empty)[0].query, "from:shop");
+    }
+
+    #[test]
+    fn templates_added_are_said_before_and_those_left_out_after() {
+        let mut plan = plan(&[], &[], &[]);
+        let before = |plan: &Plan| replace_detail(plan, "b.json", 0);
+        let after = |plan: &Plan| imported_note(plan, "b.json");
+        assert!(!before(&plan).contains("template"));
+        assert!(!after(&plan).contains("template"));
+        plan.templates.added = 1;
+        assert!(before(&plan).ends_with(" It adds 1 template to yours."));
+        plan.templates.added = 3;
+        plan.templates.skipped = 2;
+        assert!(before(&plan).ends_with(" It adds 3 templates to yours."));
+        assert!(after(&plan).ends_with(" 2 templates could not be added."));
     }
 
     #[test]
@@ -749,7 +1015,7 @@ mod tests {
         };
         assert_eq!(
             replace_detail(&plan(&[], &[], &[]), "b.json", 0),
-            "Your preferences, shortcuts and swipe actions become the ones in “b.json”."
+            "Your preferences, shortcuts, quick actions and swipe actions become the ones in “b.json”."
         );
         assert_eq!(
             replace_detail(
@@ -762,7 +1028,7 @@ mod tests {
                 0
             ),
             format!(
-                "Your preferences, shortcuts and swipe actions become the ones in “b.json”, and so do \
+                "Your preferences, shortcuts, quick actions and swipe actions become the ones in “b.json”, and so do \
                  the signatures, addresses and label colours of a@x.example and b@x.example. \
                  m@x.example is not on this {device}: add it, then import again to bring back its \
                  signatures. It also adds c@x.example, signed out: sign in once it is done."
@@ -860,6 +1126,7 @@ mod tests {
             tray: Some(crate::tray::TrayPrefs {
                 keep_in_tray: false,
                 unread_count: true,
+                told_running: false,
             }),
             saving: Some(crate::saving::SaveTo {
                 folder: Some("/srv/attachments".into()),

@@ -22,6 +22,10 @@ pub struct RunQuickAction(pub String);
 /// The longest name kept, and the most actions.
 pub const LONGEST_NAME: usize = 60;
 const MOST: usize = 100;
+/// The most tags one puts on or takes off, and the longest name of a tag or folder: far
+/// past any real one, for a file from elsewhere (a settings backup).
+const MOST_TAGS: usize = 50;
+const LONGEST_PLACE: usize = 500;
 
 /// One quick action. Each step is a state to set, never a toggle, so running it again
 /// changes nothing more.
@@ -185,8 +189,15 @@ impl QuickAction {
         fn tags(list: Vec<String>, but: &[String]) -> Vec<String> {
             let mut kept: Vec<String> = Vec::new();
             for tag in list {
+                if kept.len() == MOST_TAGS {
+                    break;
+                }
                 let tag = tag.trim().to_string();
-                if !tag.is_empty() && !kept.contains(&tag) && !but.contains(&tag) {
+                if !tag.is_empty()
+                    && tag.len() <= LONGEST_PLACE
+                    && !kept.contains(&tag)
+                    && !but.contains(&tag)
+                {
                     kept.push(tag);
                 }
             }
@@ -198,7 +209,7 @@ impl QuickAction {
         self.remove_tags = tags(self.remove_tags, &self.add_tags);
         if let Then::Move(folder) = &mut self.then {
             *folder = folder.trim().to_string();
-            if folder.is_empty() {
+            if folder.is_empty() || folder.len() > LONGEST_PLACE {
                 self.then = Then::Stay;
             }
         }
@@ -585,6 +596,22 @@ mod tests {
         assert_eq!((&read[1].then, &read[1].key), (&Then::Stay, &None));
         assert_eq!(parse(b"{}"), None);
         assert_eq!(parse(b"not json"), None);
+    }
+
+    /// A file from elsewhere can hold anything: no more is kept than anyone would make.
+    #[test]
+    fn a_file_with_too_much_in_it_is_cut_short() {
+        let many: Vec<String> = (0..20_000).map(|n| format!("tag {n}")).collect();
+        let long = "x".repeat(LONGEST_PLACE + 1);
+        let odd = QuickAction {
+            add_tags: [vec![long.clone()], many].concat(),
+            then: Then::Move(long),
+            ..action("Odd")
+        };
+        let read = parse(&serde_json::to_vec(&[odd]).unwrap()).unwrap();
+        assert_eq!(read[0].add_tags.len(), MOST_TAGS);
+        assert_eq!(read[0].add_tags[0], "tag 0");
+        assert_eq!(read[0].then, Then::Stay);
     }
 
     #[test]

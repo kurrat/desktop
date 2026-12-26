@@ -21,7 +21,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts } har ingen tagg ”{ $tag }”
+       *[other] { $accounts } har ingen etikett ”{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -63,8 +63,8 @@ quick-key-used = { $key } används nu av { $names }. När du sparar tas tangente
 quick-steps = Steg
 quick-step-read = Läst eller oläst
 quick-step-star = Stjärna
-quick-step-add-tags = Lägg till taggar
-quick-step-remove-tags = Ta bort taggar
+quick-step-add-tags = Lägg till etiketter
+quick-step-remove-tags = Ta bort etiketter
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Påminn mig
 quick-no-reminder = Ingen påminnelse
@@ -79,9 +79,9 @@ quick-mark-read = Markera som läst
 quick-mark-unread = Markera som oläst
 quick-star-on = Stjärnmärk
 quick-star-off = Ta bort stjärna
-quick-choose-tag = Välj en tagg…
-quick-no-tags = Inga taggar än
-quick-all-tags = Inga andra taggar
+quick-choose-tag = Välj en etikett…
+quick-no-tags = Inga etiketter än
+quick-all-tags = Inga andra etiketter
 # The ✕ on a tag in the list.
 quick-tag-off = Ta bort ”{ $tag }” från listan
 quick-then-stay = Låt den ligga kvar

@@ -391,7 +391,9 @@ pub fn search_frame(t: &Theme, on: bool, focused: bool) -> Div {
         .items_center()
         .gap(dp(8.))
         .pl(dp(10.))
-        .pr(dp(8.))
+        // With the edge's 1, the ✕ (`search_end`) has the same room on its right as over
+        // and under it.
+        .pr(dp(7.))
         .rounded(dp(9.))
         .bg(t.hover)
         .border_1()

@@ -82,6 +82,9 @@ something else had read into xcb's queue, where they don't wake the event loop: 
 read after each of the loop's turns, and the GPU driver, whose threads read the connection they
 present on, has one of its own (render_connection). On ours it took a window's new size, which
 then wasn't drawn until the next event.
+A frame the renderer dropped, as it does with a new window's second one under XWayland, is
+presented again at the next tick, once: GPUI counted it as shown, so the window stayed one step
+behind until something else in it changed.
 
 gpui (platform.rs) and gpui_platform_linux (X11 and Wayland clipboards): ClipboardItem::new_html
 makes text with its HTML form, kept in the item's metadata, and ClipboardItem::html reads it
@@ -170,22 +173,26 @@ platform), for screen readers in Nimbra's windows:
   readers ask it to follow their cursor. Virtualized lists (uniform_list, list) draw no nodes
   for their rows out of view, so there is nothing there to scroll to.
 
-gpui_platform_macos (window/a11y_hosts.rs, a11y_init in window.rs), for VoiceOver in
-embedded web views (the message editor, an email's original view): AccessKit's
-SubclassingAdapter gives the window's content view accessibilityChildren built from GPUI's
-tree alone, so the WKWebViews in the window were out of VoiceOver's reach, and AccessKit
-(0.24, accesskit_macos 0.26) has no way to put a native view in its tree. A node whose
-accessibility id starts with NATIVE_VIEW_ID_PREFIX ("native-view:") now hosts the view in
-its window with the same accessibilityIdentifier: the view (its unignored children, if it is
-ignored) follows the node's children, and the view's accessibility parent is the node. This
-replaces, at runtime and once per class, keeping and first calling each original:
-accessibilityChildren and accessibilityChildrenInNavigationOrder of accesskit_macos' node
-class (AccessKitNode); and accessibilityHitTest: (a hit on a host node continues in its view)
-and accessibilityFocusedUIElement (a hosted view that is first responder answers with its own
-focused element) of the class accesskit_macos makes for the content view
-(AccessKitSubclassOf…). A missing class or method, or one only inherited, is left alone, and
-AccessKit then behaves as it did. It depends on those private names and methods: check them
-again on every accesskit_macos update, and drop it once AccessKit can host native views.
+gpui_platform_macos (window.rs, window/native_views.rs, window/a11y_hosts.rs): GPUIView
+implements accessibilityChildren, accessibilityFocusedUIElement and accessibilityHitTest:
+itself and forwards them to accesskit_macos::Adapter (held behind Rc<RefCell<_>> so the
+window state lock is released before calling into AccessKit), replacing
+accesskit_macos::SubclassingAdapter (zed-industries/zed#65186). SubclassingAdapter's drop
+restores the content view's class, which discards the KVO subclass AppKit's Touch Bar
+support puts on nextResponder and throws NSRangeException while the window closes.
+For VoiceOver in embedded web views (the message editor, an email's original view),
+AccessKit (0.24, accesskit_macos 0.26) has no way to put a native view in its tree, so a
+node whose accessibility id starts with NATIVE_VIEW_ID_PREFIX ("native-view:") hosts the
+view in its window with the same accessibilityIdentifier: the view (its unignored children,
+if it is ignored) follows the node's children, and the view's accessibility parent is the
+node. GPUIView's accessibility methods call hosted_focus (a hosted view that is first
+responder answers with its own focused element) and continue_hit_test (a hit on a host
+node continues in its view) directly, and install_node_hooks replaces, at runtime and once,
+keeping and first calling each original, accessibilityChildren and
+accessibilityChildrenInNavigationOrder of accesskit_macos' node class (AccessKitNode). A
+missing class or method, or one only inherited, is left alone, and AccessKit then behaves
+as it did. It depends on that class name and those methods: check them again on every
+accesskit_macos update, and drop the hosting part once AccessKit can host native views.
 
 accesskit_unix 0.22.1 (embed.rs, atspi/interfaces/accessible.rs, atspi/bus.rs, context.rs,
 adapter.rs), for Orca in embedded web views on Linux (the message editor, an email's original
@@ -5559,7 +5566,7 @@ index 61b43c634f2fc4d5be49cb62269802886b8356b0..bb39cd0e7157678f1590cda2f0101ec9
          })
      }
 diff --git a/third_party/gpui/gpui_platform_linux/src/linux/x11/window.rs b/third_party/gpui/gpui_platform_linux/src/linux/x11/window.rs
-index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5a4f48bcf 100644
+index f86d6094cd213bc77a9b78c1454277b3b5632d88..09a03d3062055c8317da687cd5d29029a1f8e0e7 100644
 --- a/third_party/gpui/gpui_platform_linux/src/linux/x11/window.rs
 +++ b/third_party/gpui/gpui_platform_linux/src/linux/x11/window.rs
 @@ -32,7 +32,8 @@ use std::{
@@ -5596,10 +5603,12 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      display: Rc<dyn PlatformDisplay>,
      input_handler: Option<PlatformInputHandler>,
      appearance: WindowAppearance,
-@@ -284,6 +299,10 @@ pub struct X11WindowState {
+@@ -284,6 +299,12 @@ pub struct X11WindowState {
      visibility: WindowVisibility,
      hovered: bool,
      force_render_after_recovery: bool,
++    /// Nimbra: the last frame did not reach the screen (`draw`), so it is presented again, once.
++    frame_refused: bool,
 +    /// After a recovery from a lost GPU failed: when to try again, and how long the wait
 +    /// after that one is. Each try blocks this thread for a while (`recover` waits for the
 +    /// driver), so trying on every frame leaves no time for input or anything else.
@@ -5607,7 +5616,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      fullscreen: bool,
      client_side_decorations_supported: bool,
      decorations: WindowDecorations,
-@@ -317,6 +336,7 @@ pub(crate) struct X11WindowStatePtr {
+@@ -317,6 +338,7 @@ pub(crate) struct X11WindowStatePtr {
      pub(crate) callbacks: Rc<RefCell<Callbacks>>,
      xcb: Rc<XCBConnection>,
      pub(crate) x_window: xproto::Window,
@@ -5615,7 +5624,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
  }
  
  impl rwh::HasWindowHandle for RawWindow {
-@@ -468,16 +488,40 @@ impl X11WindowState {
+@@ -468,16 +490,40 @@ impl X11WindowState {
          compositor_gpu: Option<CompositorGpuHint>,
          params: WindowParams,
          xcb: &Rc<XCBConnection>,
@@ -5656,7 +5665,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
          // Native popups are not implemented on X11 yet. Rejecting lets callers fall back to
          // gpui's in-window popovers.
          if let WindowKind::AnchoredPopup(_) = params.kind {
-@@ -527,6 +571,14 @@ impl X11WindowState {
+@@ -527,6 +573,14 @@ impl X11WindowState {
              );
  
          let mut bounds = params.bounds.to_device_pixels(scale_factor);
@@ -5671,7 +5680,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
          if bounds.size.width.0 == 0 || bounds.size.height.0 == 0 {
              log::warn!(
                  "Window bounds contain a zero value. height={}, width={}. Falling back to defaults.",
-@@ -763,7 +815,7 @@ impl X11WindowState {
+@@ -763,7 +817,7 @@ impl X11WindowState {
              let mut renderer = {
                  let raw_window = RawWindow {
                      connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
@@ -5680,7 +5689,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
                      ) as *mut _,
                      screen_id: x_screen_index,
                      window_id: x_window,
-@@ -827,7 +879,13 @@ impl X11WindowState {
+@@ -827,7 +881,13 @@ impl X11WindowState {
                  )?;
              }
  
@@ -5695,7 +5704,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
  
              Ok(Self {
                  parent,
-@@ -838,9 +896,16 @@ impl X11WindowState {
+@@ -838,9 +898,16 @@ impl X11WindowState {
                  x_root_window: visual_set.root,
                  x_screen_index,
                  visual_id: visual.id,
@@ -5713,15 +5722,16 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
                  atoms: *atoms,
                  input_handler: None,
                  active: false,
-@@ -848,6 +913,7 @@ impl X11WindowState {
+@@ -848,6 +915,8 @@ impl X11WindowState {
                  visibility: WindowVisibility::Hidden,
                  hovered: false,
                  force_render_after_recovery: false,
++                frame_refused: false,
 +                recovery_retry: None,
                  fullscreen: false,
                  maximized_vertical: false,
                  maximized_horizontal: false,
-@@ -879,6 +945,58 @@ impl X11WindowState {
+@@ -879,6 +948,58 @@ impl X11WindowState {
      fn content_size(&self) -> Size<Pixels> {
          self.bounds.size
      }
@@ -5780,7 +5790,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
  }
  
  pub(crate) struct X11Window(pub X11WindowStatePtr);
-@@ -894,6 +1012,9 @@ impl Drop for X11Window {
+@@ -894,6 +1015,9 @@ impl Drop for X11Window {
          // The renderer's GPU objects use the X connection, and a display mode switch closes the
          // connection once no window is left in the client's window map, so both go now.
          state.renderer.take();
@@ -5790,7 +5800,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
  
          maybe!({
              check_reply(
-@@ -930,15 +1051,18 @@ impl X11Window {
+@@ -930,15 +1054,18 @@ impl X11Window {
          compositor_gpu: Option<CompositorGpuHint>,
          params: WindowParams,
          xcb: &Rc<XCBConnection>,
@@ -5809,7 +5819,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      ) -> anyhow::Result<Self> {
          let ptr = X11WindowStatePtr {
              state: Rc::new(RefCell::new(X11WindowState::new(
-@@ -949,11 +1073,13 @@ impl X11Window {
+@@ -949,11 +1076,13 @@ impl X11Window {
                  compositor_gpu,
                  params,
                  xcb,
@@ -5823,7 +5833,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
                  appearance,
                  parent_window,
                  supports_xinput_gestures,
-@@ -962,6 +1088,7 @@ impl X11Window {
+@@ -962,6 +1091,7 @@ impl X11Window {
              callbacks: Rc::new(RefCell::new(Callbacks::default())),
              xcb: xcb.clone(),
              x_window,
@@ -5831,7 +5841,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
          };
  
          let state = ptr.state.borrow_mut();
-@@ -1053,6 +1180,22 @@ impl X11Window {
+@@ -1053,6 +1183,22 @@ impl X11Window {
  }
  
  impl X11WindowStatePtr {
@@ -5854,7 +5864,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      pub fn should_close(&self) -> bool {
          let mut cb = self.callbacks.borrow_mut();
          if let Some(mut should_close) = cb.should_close.take() {
-@@ -1203,6 +1346,7 @@ impl X11WindowStatePtr {
+@@ -1203,12 +1349,14 @@ impl X11WindowStatePtr {
      }
  
      pub fn refresh(&self, mut request_frame_options: RequestFrameOptions) {
@@ -5862,7 +5872,14 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
          let callback = self.callbacks.borrow_mut().request_frame.take();
          if let Some(mut fun) = callback {
              // Expose events can present a frame before the refresh timer runs,
-@@ -1311,17 +1455,32 @@ impl X11WindowStatePtr {
+             // so every frame request must rebuild stale atlas references after recovery.
+             request_frame_options.force_render |=
+                 std::mem::take(&mut self.state.borrow_mut().force_render_after_recovery);
++            request_frame_options.require_presentation |= self.state.borrow().frame_refused;
+             fun(request_frame_options);
+             self.callbacks.borrow_mut().request_frame = Some(fun);
+         }
+@@ -1311,17 +1459,32 @@ impl X11WindowStatePtr {
          bounds.map(|b| b.scale(scale_factor))
      }
  
@@ -5900,7 +5917,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
                  state.bounds.size = bounds.size;
              } else {
                  state.bounds = bounds;
-@@ -1353,6 +1512,75 @@ impl X11WindowStatePtr {
+@@ -1353,6 +1516,75 @@ impl X11WindowStatePtr {
          Ok(())
      }
  
@@ -5976,7 +5993,7 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      fn notify_resize(&self) {
          let (content_size, scale_factor) = {
              let state = self.state.borrow();
-@@ -1727,6 +1955,15 @@ impl PlatformWindow for X11Window {
+@@ -1727,6 +1959,15 @@ impl PlatformWindow for X11Window {
          self.0.state.borrow().fullscreen
      }
  
@@ -5992,11 +6009,12 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
      fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
          self.0.callbacks.borrow_mut().request_frame = Some(callback);
      }
-@@ -1784,20 +2021,37 @@ impl PlatformWindow for X11Window {
+@@ -1784,20 +2025,38 @@ impl PlatformWindow for X11Window {
          let Some(renderer) = &mut inner.renderer else {
              return;
          };
-+        // Nimbra: one more tick, to draw again what this can't (`force_render_after_recovery`).
++        // Nimbra: one more tick, to draw again what this can't (`force_render_after_recovery`,
++        // `frame_refused`).
 +        self.0.frame_timer.wake();
  
          if renderer.device_lost() {
@@ -6033,6 +6051,19 @@ index f86d6094cd213bc77a9b78c1454277b3b5632d88..2dde4a62070ce9da81167a303b0577b5
                  }
              }
  
+@@ -1805,7 +2064,11 @@ impl PlatformWindow for X11Window {
+             return;
+         }
+ 
+-        renderer.draw(scene);
++        // Nimbra: the renderer drops a frame when the driver wants other buffers for the window,
++        // as it does right after a window's first frame under Xwayland. GPUI counts that frame as
++        // shown, so nothing would draw it again until the window changes.
++        // Once: a try can block this thread for a second, and a driver can refuse them all.
++        inner.frame_refused = !renderer.draw(scene) && !inner.frame_refused;
+ 
+         if renderer.needs_redraw() {
+             inner.force_render_after_recovery = true;
 diff --git a/third_party/gpui/gpui_platform_linux/src/linux/x11/xim_handler.rs b/third_party/gpui/gpui_platform_linux/src/linux/x11/xim_handler.rs
 index 82b7c96312b3b0bdc95b42fd8acbd7b93acbfb06..e5ffb36cadde76289d06b9a553b4eb12a5f72e3d 100644
 --- a/third_party/gpui/gpui_platform_linux/src/linux/x11/xim_handler.rs
@@ -6086,9 +6117,18 @@ index e8d35bb8da2a9377cc4ac48bcb86525da1fecd7d..f0cda8f802b7c244b8d9811ad8a9c619
                      let item = NSMenuItem::new(self.1);
                      let submenu = NSMenu::new(self.1);
 diff --git a/third_party/gpui/gpui_platform_macos/src/window.rs b/third_party/gpui/gpui_platform_macos/src/window.rs
-index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..9b35bbcb440f55576295ac75291b2947e5a25cba 100644
+index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..d7101c61a8bfa59701b242bea600c0f95fe2fdfe 100644
 --- a/third_party/gpui/gpui_platform_macos/src/window.rs
 +++ b/third_party/gpui/gpui_platform_macos/src/window.rs
+@@ -59,7 +59,7 @@ use parking_lot::Mutex;
+ use raw_window_handle as rwh;
+ use smallvec::SmallVec;
+ use std::{
+-    cell::Cell,
++    cell::{Cell, RefCell},
+     ffi::{CStr, CString, c_void},
+     mem,
+     ops::Range,
 @@ -74,8 +74,11 @@ use std::{
      time::Duration,
  };
@@ -6101,7 +6141,68 @@ index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..9b35bbcb440f55576295ac75291b2947
  const WINDOW_STATE_IVAR: &CStr = c"windowState";
  
  static RESTORES_WORKSPACE_AT_LAUNCH_DEFAULT: Once = Once::new();
-@@ -2255,6 +2258,10 @@ impl PlatformWindow for MacWindow {
+@@ -272,6 +275,18 @@ unsafe fn build_classes() {
+                 sel!(characterIndexForPoint:),
+                 character_index_for_point as extern "C" fn(_, Sel, NSPoint) -> NSUInteger,
+             );
++            decl.add_method(
++                sel!(accessibilityChildren),
++                accessibility_children as extern "C" fn(_, Sel) -> *mut AnyObject,
++            );
++            decl.add_method(
++                sel!(accessibilityFocusedUIElement),
++                accessibility_focused_ui_element as extern "C" fn(_, Sel) -> *mut AnyObject,
++            );
++            decl.add_method(
++                sel!(accessibilityHitTest:),
++                accessibility_hit_test as extern "C" fn(_, Sel, NSPoint) -> *mut AnyObject,
++            );
+             native_views::add_view_methods(&mut decl);
+             crate::quick_look::add_view_methods(&mut decl);
+             decl.register()
+@@ -712,7 +727,11 @@ struct MacWindowState {
+     toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
+     activated_least_once: bool,
+     closed: Arc<AtomicBool>,
+-    accesskit_adapter: Option<accesskit_macos::SubclassingAdapter>,
++    // Kept behind an `Rc<RefCell<_>>` so `GPUIView`'s accessibility methods can clone it
++    // out and release the window state lock before calling into AccessKit. AppKit may
++    // query accessibility while the lock is already held further up the stack, and
++    // raising AccessKit events can synchronously trigger more queries.
++    pub(super) accesskit: Option<Rc<RefCell<AccessKitState>>>,
+     // The parent window if this window is a sheet (Dialog kind)
+     sheet_parent: Option<*mut AnyObject>,
+     native_views: native_views::NativeViews,
+@@ -1226,7 +1245,7 @@ impl MacWindow {
+                     toggle_tab_bar_callback: None,
+                     activated_least_once: false,
+                     closed: Arc::new(AtomicBool::new(false)),
+-                    accesskit_adapter: None,
++                    accesskit: None,
+                     sheet_parent: None,
+                     native_views: native_views::NativeViews::default(),
+                 })
+@@ -1465,15 +1484,10 @@ impl MacWindow {
+ impl Drop for MacWindow {
+     fn drop(&mut self) {
+         let mut this = self.0.lock();
+-        // `accesskit_macos::SubclassingAdapter::for_window` strong-retains the
+-        // window's content view, and that content view keeps the `GPUIView` it
+-        // hosts alive. Together with the `Rc<Mutex<MacWindowState>>` parked in
+-        // both views' `windowState` ivar, that forms
+-        // `MacWindowState -> adapter -> content view -> GPUIView -> MacWindowState`,
+-        // a cycle the delegate/`frame_source` teardown below cannot break. Drop
+-        // the adapter here so the native view, its `CAMetalLayer` and the
+-        // renderer's command queue are actually released with the window.
+-        drop(this.accesskit_adapter.take());
++        // `GPUIView` (and with it this state) can outlive the GPUI window until AppKit
++        // finishes closing it. Accessibility queries arriving in the meantime fall back to
++        // `NSView`'s defaults instead of serving a tree for a window GPUI no longer updates.
++        this.accesskit.take();
+         this.renderer.destroy();
+         let window = this.native_window;
+         let sheet_parent = this.sheet_parent.take();
+@@ -2255,6 +2269,10 @@ impl PlatformWindow for MacWindow {
          }
          let mut this = self.0.lock();
          let native_view_layout = native_views::plan_layout(&this, scene);
@@ -6112,20 +6213,163 @@ index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..9b35bbcb440f55576295ac75291b2947
          native_views::update_background(&mut this, scene);
          native_views::scene_drawn(&mut this, scene);
          this.renderer.draw(scene);
-@@ -2621,6 +2628,12 @@ impl PlatformWindow for MacWindow {
+@@ -2611,24 +2629,36 @@ impl PlatformWindow for MacWindow {
+             callback: callbacks.activation,
+         };
+         let action_handler = A11yActionHandler(callbacks.action);
++        let is_focused = native_views::gpui_view_is_focused(&lock);
+ 
++        // `GPUIView` implements the `NSView` accessibility methods itself and forwards them to
++        // this adapter. `accesskit_macos::SubclassingAdapter` is not used because restoring the
++        // content view's class on drop corrupts the KVO isa-swizzling AppKit's Touch Bar
++        // support applies to `nextResponder`, making AppKit throw while the window closes.
+         let adapter = unsafe {
+-            accesskit_macos::SubclassingAdapter::for_window(
+-                lock.native_window as *mut c_void,
+-                activation_handler,
++            accesskit_macos::Adapter::new(
++                lock.native_view.as_ptr().cast(),
++                is_focused,
+                 action_handler,
+             )
          };
  
-         lock.accesskit_adapter = Some(adapter);
-+        // SAFETY: the window's live content view, which the adapter has just
-+        // subclassed, on the main thread.
-+        unsafe {
-+            let content_view: *mut AnyObject = msg_send![lock.native_window, contentView];
-+            a11y_hosts::install(content_view);
-+        }
+-        lock.accesskit_adapter = Some(adapter);
++        lock.accesskit = Some(Rc::new(RefCell::new(AccessKitState {
++            adapter,
++            activation_handler,
++        })));
      }
  
      fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
-@@ -3753,7 +3766,12 @@ extern "C" fn step(view: *mut c_void) {
+-        let events = {
+-            let mut lock = self.0.lock();
+-            lock.accesskit_adapter
+-                .as_mut()
+-                .and_then(|adapter| adapter.update_if_active(|| tree_update))
++        let Some(accesskit) = self.0.lock().accesskit.clone() else {
++            return;
++        };
++        let events = match accesskit.try_borrow_mut() {
++            Ok(mut accesskit) => accesskit.adapter.update_if_active(|| tree_update),
++            Err(_) => {
++                log::error!("dropped accessibility tree update during an accessibility query");
++                None
++            }
+         };
+         if let Some(events) = events {
+             events.raise();
+@@ -2640,6 +2670,11 @@ impl PlatformWindow for MacWindow {
+     }
+ }
+ 
++pub(super) struct AccessKitState {
++    pub(super) adapter: accesskit_macos::Adapter,
++    activation_handler: A11yActivationHandler,
++}
++
+ struct A11yActivationHandler {
+     callback: Box<dyn Fn() -> Option<accesskit::TreeUpdate> + Send + 'static>,
+ }
+@@ -2799,6 +2834,73 @@ extern "C" fn dealloc_view(this: &AnyObject, _: Sel) {
+     }
+ }
+ 
++/// Runs `f` with the view's AccessKit state, or returns `None` when accessibility is
++/// disabled, not initialized yet, or already torn down. Also returns `None` instead of
++/// deadlocking or panicking when the query arrives while GPUI holds the window state lock
++/// or from within AccessKit itself.
++fn with_accesskit_state<R>(
++    view: &AnyObject,
++    f: impl FnOnce(&mut AccessKitState) -> R,
++) -> Option<R> {
++    let window_state = unsafe { window_state_if_set(view)? };
++    let accesskit = window_state.try_lock()?.accesskit.clone()?;
++    let mut accesskit = accesskit.try_borrow_mut().ok()?;
++    Some(f(&mut accesskit))
++}
++
++extern "C" fn accessibility_children(this: &AnyObject, _: Sel) -> *mut AnyObject {
++    with_accesskit_state(this, |state| {
++        let children = state
++            .adapter
++            .view_children(&mut state.activation_handler)
++            .cast::<AnyObject>();
++        // SAFETY: Main thread; `view_children` has registered `AccessKitNode`.
++        unsafe { a11y_hosts::install_node_hooks() };
++        children
++    })
++    .unwrap_or_else(|| unsafe { msg_send![super(this, class!(NSView)), accessibilityChildren] })
++}
++
++extern "C" fn accessibility_focused_ui_element(this: &AnyObject, _: Sel) -> *mut AnyObject {
++    // SAFETY: `this` is a live `GPUIView`, on the main thread.
++    if let Some(focused) = unsafe { a11y_hosts::hosted_focus(this) } {
++        return focused;
++    }
++    with_accesskit_state(this, |state| {
++        let focused = state
++            .adapter
++            .focus(&mut state.activation_handler)
++            .cast::<AnyObject>();
++        // SAFETY: Main thread; `focus` has registered `AccessKitNode`.
++        unsafe { a11y_hosts::install_node_hooks() };
++        focused
++    })
++    .unwrap_or_else(|| unsafe {
++        msg_send![super(this, class!(NSView)), accessibilityFocusedUIElement]
++    })
++}
++
++extern "C" fn accessibility_hit_test(this: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObject {
++    let found = with_accesskit_state(this, |state| {
++        let found = state
++            .adapter
++            .hit_test(
++                accesskit_macos::NSPoint::new(point.x, point.y),
++                &mut state.activation_handler,
++            )
++            .cast::<AnyObject>();
++        // SAFETY: Main thread; `hit_test` has registered `AccessKitNode`.
++        unsafe { a11y_hosts::install_node_hooks() };
++        found
++    });
++    match found {
++        // SAFETY: Main thread; `found` is either null or a live accessibility element, and
++        // `AccessKitState` is no longer borrowed if AppKit re-enters during the view hit test.
++        Some(found) => unsafe { a11y_hosts::continue_hit_test(found, point) },
++        None => unsafe { msg_send![super(this, class!(NSView)), accessibilityHitTest: point] },
++    }
++}
++
+ fn add_mouse_tracking_area(native_view: &NSView) {
+     let options = NSTrackingAreaOptions::MouseEnteredAndExited
+         | NSTrackingAreaOptions::MouseMoved
+@@ -3562,13 +3664,18 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
+     let executor = lock.foreground_executor.clone();
+     drop(lock);
+ 
+-    let a11y_events = {
+-        let mut lock = window_state.lock();
++    let (accesskit, is_focused) = {
++        let lock = window_state.lock();
+         let is_focused = is_active && native_views::gpui_view_is_focused(&lock);
+-        lock.accesskit_adapter
+-            .as_mut()
+-            .and_then(|adapter| adapter.update_view_focus_state(is_focused))
++        (lock.accesskit.clone(), is_focused)
+     };
++    let a11y_events = accesskit.and_then(|accesskit| match accesskit.try_borrow_mut() {
++        Ok(mut accesskit) => accesskit.adapter.update_view_focus_state(is_focused),
++        Err(_) => {
++            log::error!("dropped accessibility focus change during an accessibility query");
++            None
++        }
++    });
+     if let Some(events) = a11y_events {
+         events.raise();
+     }
+@@ -3753,7 +3860,12 @@ extern "C" fn step(view: *mut c_void) {
              signal_source,
              ..Default::default()
          });
@@ -6139,7 +6383,7 @@ index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..9b35bbcb440f55576295ac75291b2947
          native_views::check_pointer_after_frame(&window_state);
      }
  }
-@@ -3775,8 +3793,17 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
+@@ -3775,8 +3887,17 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
          signal_source: FrameRequestSource::NativeCallback,
          ..Default::default()
      });
@@ -6161,16 +6405,19 @@ index 17d89dfcf9384fa5c9766ab9f4b1bc1dadb5fe0c..9b35bbcb440f55576295ac75291b2947
  
 diff --git a/third_party/gpui/gpui_platform_macos/src/window/a11y_hosts.rs b/third_party/gpui/gpui_platform_macos/src/window/a11y_hosts.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6dd1114eef
+index 0000000000000000000000000000000000000000..a4018f7d0f0d49705edcaeea47fdc2c4c14cfd93
 --- /dev/null
 +++ b/third_party/gpui/gpui_platform_macos/src/window/a11y_hosts.rs
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,308 @@
 +//! Native views inside the window's accessibility tree.
 +//!
-+//! AccessKit's `SubclassingAdapter` gives the window's content view its own
-+//! `accessibilityChildren`, built from GPUI's tree alone, so the platform views
-+//! in the window (an app's web views) are out of VoiceOver's reach. AccessKit
-+//! has no way to put a native view in its tree, so this hooks its classes:
++//! AccessKit's `Adapter` builds `GPUIView`'s `accessibilityChildren` from GPUI's
++//! tree alone, so the platform views in the window (an app's web views) are out
++//! of VoiceOver's reach. AccessKit has no way to put a native view in its tree,
++//! so `GPUIView`'s accessibility methods call [`hosted_focus`] and
++//! [`continue_hit_test`] directly, and [`install_node_hooks`] hooks
++//! `AccessKitNode`'s `accessibilityChildren` and
++//! `accessibilityChildrenInNavigationOrder` once:
 +//!
 +//! - A node whose author id ([`NATIVE_VIEW_ID_PREFIX`] followed by anything,
 +//!   set with GPUI's `accessibility_id`) hosts the view in the same window whose
@@ -6181,11 +6428,8 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +//! - While the view (or a view in it) is first responder, the window's focused
 +//!   element is the view's.
 +//!
-+//! The methods replaced, each keeping the one it replaces and calling it first:
-+//! `accessibilityChildren` and `accessibilityChildrenInNavigationOrder` of
-+//! AccessKit's node class (`AccessKitNode`), and `accessibilityHitTest:` and
-+//! `accessibilityFocusedUIElement` of the class AccessKit makes for the content
-+//! view (`AccessKitSubclassOf…`). This depends on those names and methods of
++//! Each replaced method on `AccessKitNode` keeps the one it replaces and calls
++//! it first. This depends on that class name and those methods of
 +//! accesskit_macos (0.26): check them again whenever it is updated. A class or
 +//! method that is not there, or that only inherits the method, is left alone,
 +//! and AccessKit then behaves as it does without this.
@@ -6196,7 +6440,10 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +    sel,
 +};
 +use objc2_foundation::{NSPoint, NSString};
-+use std::ptr;
++use std::{
++    ptr,
++    sync::atomic::{AtomicBool, Ordering},
++};
 +
 +/// The start of an accessibility id that makes a node host the native view with
 +/// the same `accessibilityIdentifier`.
@@ -6222,16 +6469,18 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +unsafe impl Send for Replaced {}
 +
 +static REPLACED: parking_lot::Mutex<Vec<Replaced>> = parking_lot::Mutex::new(Vec::new());
++static NODE_HOOKS_INSTALLED: AtomicBool = AtomicBool::new(false);
 +
-+/// Hooks AccessKit's classes for the window whose content view AccessKit has
-+/// just subclassed. Each method is replaced once per class, however many
-+/// windows there are.
++/// Hooks `AccessKitNode`'s children methods once after AccessKit registers the
++/// class, so hosted native views appear under their host nodes.
 +///
 +/// # Safety
 +///
-+/// `content_view` must be the live content view the adapter subclassed, and this
-+/// must be called on the main thread.
-+pub(super) unsafe fn install(content_view: *mut AnyObject) {
++/// Must be called on the main thread.
++pub(super) unsafe fn install_node_hooks() {
++    if NODE_HOOKS_INSTALLED.load(Ordering::Acquire) {
++        return;
++    }
 +    if let Some(node_class) = AnyClass::get(c"AccessKitNode") {
 +        // SAFETY: both replacements have the signature of the methods they replace.
 +        unsafe {
@@ -6246,36 +6495,7 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +                children_imp(node_children),
 +            );
 +        }
-+    }
-+    if content_view.is_null() {
-+        return;
-+    }
-+    // SAFETY: a live object; `object_getClass` reads its isa, which AccessKit set
-+    // to its subclass.
-+    let view_class = unsafe { objc2::ffi::object_getClass(content_view) };
-+    // SAFETY: a class pointer from a live object.
-+    let Some(view_class) = (unsafe { view_class.as_ref() }) else {
-+        return;
-+    };
-+    if !view_class
-+        .name()
-+        .to_bytes()
-+        .starts_with(b"AccessKitSubclassOf")
-+    {
-+        return;
-+    }
-+    // SAFETY: as above.
-+    unsafe {
-+        replace(
-+            view_class,
-+            sel!(accessibilityHitTest:),
-+            hit_test_imp(view_hit_test),
-+        );
-+        replace(
-+            view_class,
-+            sel!(accessibilityFocusedUIElement),
-+            children_imp(view_focused_element),
-+        );
++        NODE_HOOKS_INSTALLED.store(true, Ordering::Release);
 +    }
 +}
 +
@@ -6392,19 +6612,12 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +}
 +
 +type ChildrenImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut AnyObject;
-+type HitTestImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, NSPoint) -> *mut AnyObject;
 +
 +/// `f` as the untyped implementation the runtime stores.
 +fn children_imp(f: ChildrenImp) -> Imp {
 +    // SAFETY: function pointers of every signature have the same size; the
 +    // runtime calls it back with the signature of the method it implements.
 +    unsafe { std::mem::transmute::<ChildrenImp, Imp>(f) }
-+}
-+
-+/// `f` as the untyped implementation the runtime stores.
-+fn hit_test_imp(f: HitTestImp) -> Imp {
-+    // SAFETY: as in `children_imp`.
-+    unsafe { std::mem::transmute::<HitTestImp, Imp>(f) }
 +}
 +
 +/// A node's children, followed by the view it hosts.
@@ -6442,23 +6655,14 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +    }
 +}
 +
-+/// AccessKit's hit test, continued in the view a node hosts.
-+unsafe extern "C-unwind" fn view_hit_test(
-+    this: *mut AnyObject,
-+    cmd: Sel,
-+    point: NSPoint,
-+) -> *mut AnyObject {
-+    // SAFETY: AppKit calls this on the main thread with the live content view,
-+    // and the original has this signature.
++/// Continues an AccessKit hit test inside the native view hosted by `found`, if any.
++///
++/// # Safety
++///
++/// `found` must be null or a live accessibility element, on the main thread.
++pub(super) unsafe fn continue_hit_test(found: *mut AnyObject, point: NSPoint) -> *mut AnyObject {
++    // SAFETY: caller guarantees `found` is null or live on the main thread.
 +    unsafe {
-+        let Some(view) = this.as_ref() else {
-+            return ptr::null_mut();
-+        };
-+        let Some(original) = original(view, cmd) else {
-+            return ptr::null_mut();
-+        };
-+        let original: HitTestImp = std::mem::transmute(original);
-+        let found = original(this, cmd, point);
 +        let Some(node) = found.as_ref() else {
 +            return found;
 +        };
@@ -6470,37 +6674,22 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +    }
 +}
 +
-+/// The focused element of the hosted view that is first responder, else
-+/// AccessKit's.
-+unsafe extern "C-unwind" fn view_focused_element(this: *mut AnyObject, cmd: Sel) -> *mut AnyObject {
-+    // SAFETY: AppKit calls this on the main thread with the live content view,
-+    // and the original has this signature.
-+    unsafe {
-+        let Some(view) = this.as_ref() else {
-+            return ptr::null_mut();
-+        };
-+        if let Some(focused) = hosted_focus(view) {
-+            return focused;
-+        }
-+        let Some(original) = original(view, cmd) else {
-+            return ptr::null_mut();
-+        };
-+        let original: ChildrenImp = std::mem::transmute(original);
-+        original(this, cmd)
-+    }
-+}
-+
 +/// The focused element inside the window's first responder, when that is a
-+/// hosted view or inside one (a view with a native view id, under `content_view`).
++/// hosted view or inside one (a view with a native view id, under the window's
++/// content view).
 +///
 +/// # Safety
 +///
-+/// `content_view` must be live, on the main thread.
-+unsafe fn hosted_focus(content_view: &AnyObject) -> Option<*mut AnyObject> {
-+    // SAFETY: the caller guarantees `content_view`; the responders are live.
++/// `view` must be live, on the main thread.
++pub(super) unsafe fn hosted_focus(view: &AnyObject) -> Option<*mut AnyObject> {
++    // SAFETY: the caller guarantees `view`; the window, content view and responders are live.
 +    unsafe {
-+        let window: *mut AnyObject = msg_send![content_view, window];
++        let window: *mut AnyObject = msg_send![view, window];
 +        let window = window.as_ref()?;
++        let content_view: *mut AnyObject = msg_send![window, contentView];
++        if content_view.is_null() {
++            return None;
++        }
 +        let responder: *mut AnyObject = msg_send![window, firstResponder];
 +        let responder = responder.as_ref()?;
 +        let is_view: Bool = msg_send![responder, isKindOfClass: class!(NSView)];
@@ -6508,9 +6697,13 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +            return None;
 +        }
 +        let prefix = NSString::from_str(NATIVE_VIEW_ID_PREFIX);
++        let gpui_view = view;
 +        let mut current: *const AnyObject = responder;
 +        while let Some(view) = current.as_ref() {
-+            if ptr::eq(view, content_view) {
++            // The GPUI view is no hosted view. macOS asks for the focus as a window
++            // drag starts, and reading the GPUI view's identifier then keeps the
++            // window from snapping to the screen's edges (macOS 27).
++            if ptr::eq(view, content_view) || ptr::eq(view, gpui_view) {
 +                return None;
 +            }
 +            let id: *mut NSString = msg_send![view, accessibilityIdentifier];
@@ -6525,7 +6718,7 @@ index 0000000000000000000000000000000000000000..e12cd5d4b27a3292f03af5c48e8a9d6d
 +    }
 +}
 diff --git a/third_party/gpui/gpui_platform_macos/src/window/native_views.rs b/third_party/gpui/gpui_platform_macos/src/window/native_views.rs
-index ac7407c7374c6895aa38dbc08c357ed217cc1a80..a1e5c5fa9cd670af4fd2b57579006e594f92d2fc 100644
+index ac7407c7374c6895aa38dbc08c357ed217cc1a80..0cf63a8a9453dfda7b8bb5763d0730273557fe92 100644
 --- a/third_party/gpui/gpui_platform_macos/src/window/native_views.rs
 +++ b/third_party/gpui/gpui_platform_macos/src/window/native_views.rs
 @@ -80,6 +80,9 @@ pub(super) struct NativeViews {
@@ -6611,6 +6804,32 @@ index ac7407c7374c6895aa38dbc08c357ed217cc1a80..a1e5c5fa9cd670af4fd2b57579006e59
  /// Notes that a scene was drawn, after which [`check_pointer_after_frame`]
  /// looks for the pointer again.
  pub(super) fn scene_drawn(state: &mut MacWindowState, scene: &Scene) {
+@@ -1381,15 +1443,20 @@ pub(super) fn gpui_view_is_focused(state: &MacWindowState) -> bool {
+ /// Tells the accessibility adapter whether the GPUI view is first responder,
+ /// which the window does not report correctly while that is changing.
+ fn update_accessibility_focus(window_state: &Rc<Mutex<MacWindowState>>, is_first_responder: bool) {
+-    let events = {
+-        let Some(mut lock) = window_state.try_lock() else {
++    let (accesskit, is_focused) = {
++        let Some(lock) = window_state.try_lock() else {
+             return;
+         };
+         let is_focused = is_first_responder && lock.native_window().isKeyWindow();
+-        lock.accesskit_adapter
+-            .as_mut()
+-            .and_then(|adapter| adapter.update_view_focus_state(is_focused))
++        (lock.accesskit.clone(), is_focused)
+     };
++    let events = accesskit.and_then(|accesskit| match accesskit.try_borrow_mut() {
++        Ok(mut accesskit) => accesskit.adapter.update_view_focus_state(is_focused),
++        Err(_) => {
++            log::error!("dropped accessibility focus change during an accessibility query");
++            None
++        }
++    });
+     if let Some(events) = events {
+         events.raise();
+     }
 diff --git a/third_party/gpui/gpui_platform_windows/src/direct_write.rs b/third_party/gpui/gpui_platform_windows/src/direct_write.rs
 index 9c55262ce920a58b6c395b9528460abd9e7a2073..cb471f1ab8d9c463d983310357b008312f977a7c 100644
 --- a/third_party/gpui/gpui_platform_windows/src/direct_write.rs
@@ -6798,7 +7017,7 @@ index 9c55262ce920a58b6c395b9528460abd9e7a2073..cb471f1ab8d9c463d983310357b00831
      fn tab_intervals_are_cached_by_font_and_size() -> Result<()> {
          let fonts = DirectWriteTextSystem::new()?;
 diff --git a/third_party/gpui/gpui_platform_windows/src/events.rs b/third_party/gpui/gpui_platform_windows/src/events.rs
-index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186b6ad8adb 100644
+index b28715e329040cff78bad8f03e398da0d3976041..0baa7d0aaf741439cfd88c1bb78acf96d999d1ce 100644
 --- a/third_party/gpui/gpui_platform_windows/src/events.rs
 +++ b/third_party/gpui/gpui_platform_windows/src/events.rs
 @@ -30,6 +30,8 @@ pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_GPUI_FORCE_UPDATE_WIN
@@ -6810,7 +7029,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
  
  const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
  
-@@ -88,17 +90,47 @@ impl WindowsWindowInner {
+@@ -88,17 +90,54 @@ impl WindowsWindowInner {
          lparam: LPARAM,
      ) -> LRESULT {
          let handled = match msg {
@@ -6824,6 +7043,13 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
 +                Some(0)
 +            }
 +            WM_NCRBUTTONUP | WM_SYSCOMMAND
++                if crate::platform::after_hold(handle, msg, wparam, lparam) =>
++            {
++                Some(0)
++            }
++            // Nimbra: so does a click in the window, which the app would never hear of.
++            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
++            | WM_MBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP
 +                if crate::platform::after_hold(handle, msg, wparam, lparam) =>
 +            {
 +                Some(0)
@@ -6859,7 +7085,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
              WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
              WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
              WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
-@@ -223,7 +255,7 @@ impl WindowsWindowInner {
+@@ -223,7 +262,7 @@ impl WindowsWindowInner {
          Some(0)
      }
  
@@ -6868,7 +7094,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
          // Minimizing and restoring both arrive as `WM_SIZE`; the deferred report
          // reads `IsIconic` at delivery, so one call covers both directions.
          self.report_visibility();
-@@ -253,6 +285,8 @@ impl WindowsWindowInner {
+@@ -253,6 +292,8 @@ impl WindowsWindowInner {
          }
  
          self.handle_size_change(new_size, scale_factor, should_resize_renderer);
@@ -6877,7 +7103,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
          Some(0)
      }
  
-@@ -301,9 +335,13 @@ impl WindowsWindowInner {
+@@ -301,9 +342,13 @@ impl WindowsWindowInner {
  
      fn handle_timer_msg(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
          if wparam.0 == SIZE_MOVE_LOOP_TIMER_ID {
@@ -6894,7 +7120,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
              }
              self.handle_paint_msg(handle)
          } else {
-@@ -454,6 +492,39 @@ impl WindowsWindowInner {
+@@ -454,6 +499,39 @@ impl WindowsWindowInner {
          if handled { Some(0) } else { Some(1) }
      }
  
@@ -6934,7 +7160,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
      fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
          let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
              PlatformInput::KeyUp(KeyUpEvent { keystroke })
-@@ -486,7 +557,14 @@ impl WindowsWindowInner {
+@@ -486,7 +564,14 @@ impl WindowsWindowInner {
          button: MouseButton,
          lparam: LPARAM,
      ) -> Option<isize> {
@@ -6950,7 +7176,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
  
          let Some(mut func) = self.state.callbacks.input.take() else {
              return Some(1);
-@@ -1540,6 +1618,17 @@ impl Drop for ImeContext {
+@@ -1540,6 +1625,17 @@ impl Drop for ImeContext {
      }
  }
  
@@ -6968,7 +7194,7 @@ index b28715e329040cff78bad8f03e398da0d3976041..1a763056c17e5c32d2b7f2eb2ad25186
  fn handle_key_event<F>(
      wparam: WPARAM,
      lparam: LPARAM,
-@@ -1855,3 +1944,9 @@ fn notify_frame_changed(handle: HWND) {
+@@ -1855,3 +1951,9 @@ fn notify_frame_changed(handle: HWND) {
          .log_err();
      }
  }

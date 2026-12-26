@@ -21,7 +21,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts } fiókban nincs „{ $tag }” kulcsszó
+       *[other] { $accounts } fiókban nincs „{ $tag }” címke
     }
 quick-not-connected =
     { $count ->
@@ -63,8 +63,8 @@ quick-key-used = { $key } jelenleg ehhez tartozik: { $names }. Mentéskor ez a m
 quick-steps = Lépések
 quick-step-read = Olvasott vagy olvasatlan
 quick-step-star = Csillag
-quick-step-add-tags = Kulcsszavak hozzáadása
-quick-step-remove-tags = Kulcsszavak eltávolítása
+quick-step-add-tags = Címkék hozzáadása
+quick-step-remove-tags = Címkék eltávolítása
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Emlékeztessen
 quick-no-reminder = Nincs emlékeztető
@@ -79,9 +79,9 @@ quick-mark-read = Megjelölés olvasottként
 quick-mark-unread = Megjelölés olvasatlanként
 quick-star-on = Csillagozás
 quick-star-off = Csillag eltávolítása
-quick-choose-tag = Kulcsszó kiválasztása…
-quick-no-tags = Még nincsenek kulcsszavak
-quick-all-tags = Nincs több kulcsszó
+quick-choose-tag = Címke kiválasztása…
+quick-no-tags = Még nincsenek címkék
+quick-all-tags = Nincs több címke
 # The ✕ on a tag in the list.
 quick-tag-off = „{ $tag }” levétele a listáról
 quick-then-stay = Maradjon a helyén

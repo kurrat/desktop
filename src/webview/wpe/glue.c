@@ -395,8 +395,8 @@ static void nimbra_display_init(NimbraDisplay *display) {}
 static WPEDisplay *display;
 // The emails' network session: ephemeral, so mail keeps nothing (cookies, caches) on disk.
 static WebKitNetworkSession *session;
-// The view made last, while it lives: the next one shares its web process.
-static GWeakRef related;
+// The emails' views that have a web process, the one made last first: the next one shares it.
+static GSList *emails;
 
 static void download_started(WebKitNetworkSession *s, WebKitDownload *download, gpointer data) {
     // Nothing a mail points at is downloaded.
@@ -478,7 +478,6 @@ int nimbra_wpe_init(const NimbraWpeHost *callbacks, const char *primary_node, co
     }
     session = webkit_network_session_new_ephemeral();
     g_signal_connect(session, "download-started", G_CALLBACK(download_started), NULL);
-    g_weak_ref_init(&related, NULL);
     // The views (and printing's) use WebKit's default web context, made here on WebKit's
     // thread. WebKit holds it in a static that the process's main thread releases at exit,
     // off WebKit's thread, and WebKit aborts there: every quit ended in SIGABRT. A reference
@@ -594,6 +593,7 @@ static void load_changed(WebKitWebView *web, WebKitLoadEvent event, gpointer dat
 static void web_process_terminated(WebKitWebView *web, WebKitWebProcessTerminationReason reason, gpointer data) {
     NimbraWpeView *self = data;
     drop_held(NIMBRA_VIEW(self->view));
+    emails = g_slist_remove(emails, self);
     if (host.ended)
         host.ended(self->ctx);
 }
@@ -746,7 +746,7 @@ static NimbraWpeView *view_new(void *ctx, int width, int height, double scale, g
 
     WebKitUserContentManager *content = webkit_user_content_manager_new();
     // The editor has a process of its own, apart from the emails'.
-    WebKitWebView *other = editor ? NULL : g_weak_ref_get(&related);
+    WebKitWebView *other = editor || !emails ? NULL : ((NimbraWpeView *)emails->data)->web;
     NimbraWpeView *self = g_new0(NimbraWpeView, 1);
     self->ctx = ctx;
     self->editor = editor;
@@ -758,11 +758,10 @@ static NimbraWpeView *view_new(void *ctx, int width, int height, double scale, g
     else
         self->web = g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "settings", settings,
                                  "user-content-manager", content, "network-session", session, NULL);
-    g_clear_object(&other);
     g_object_unref(settings);
     g_object_unref(content);
     if (!editor)
-        g_weak_ref_set(&related, self->web);
+        emails = g_slist_prepend(emails, self);
 
     self->view = webkit_web_view_get_wpe_view(self->web);
     NIMBRA_VIEW(self->view)->ctx = ctx;
@@ -819,6 +818,7 @@ NimbraWpeView *nimbra_wpe_editor_new(void *ctx, int width, int height, double sc
 void nimbra_wpe_view_free(NimbraWpeView *self) {
     if (!self)
         return;
+    emails = g_slist_remove(emails, self);
     NIMBRA_VIEW(self->view)->ctx = NULL;
     g_signal_handlers_disconnect_by_data(self->web, self);
     g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(self->web), self);

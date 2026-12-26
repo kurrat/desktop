@@ -19,7 +19,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts }没有标记“{ $tag }”
+       *[other] { $accounts }没有标签“{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -59,8 +59,8 @@ quick-key-used = { $key } 目前用于{ $names }。存储后将改用于此操�
 quick-steps = 步骤
 quick-step-read = 已读或未读
 quick-step-star = 星标
-quick-step-add-tags = 添加标记
-quick-step-remove-tags = 移除标记
+quick-step-add-tags = 添加标签
+quick-step-remove-tags = 移除标签
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = 提醒我
 quick-no-reminder = 不提醒
@@ -75,9 +75,9 @@ quick-mark-read = 标记为已读
 quick-mark-unread = 标记为未读
 quick-star-on = 加星标
 quick-star-off = 移除星标
-quick-choose-tag = 选取标记…
-quick-no-tags = 还没有标记
-quick-all-tags = 没有其他标记
+quick-choose-tag = 选取标签…
+quick-no-tags = 还没有标签
+quick-all-tags = 没有其他标签
 # The ✕ on a tag in the list.
 quick-tag-off = 从列表中去掉“{ $tag }”
 quick-then-stay = 留在原处

@@ -8,16 +8,46 @@ use super::mailbox::{BATCH, Gathered, Going, Over};
 use super::queue::Kind;
 use super::*;
 use crate::outbox;
+use futures::FutureExt as _;
 use nimbra_core::snooze::Snooze;
 
 use crate::quick_actions::{Left, Now, Places, Plan, QuickAction, plan};
 
 /// What Undo takes back after a quick action, besides the rows it took off the list (those
 /// are a group of `Nimbra::history`): only what the run changed.
+#[derive(Clone)]
 pub(super) struct UndoQuick {
     rows: Vec<Changed>,
     /// The rows it took off the list, as `undo_key` names them.
     left: Vec<ThreadKey>,
+    /// Over once each account has its answer to all of it: Undo goes out after that.
+    pub(super) over: HashMap<String, Over>,
+}
+
+impl UndoQuick {
+    /// Something of it still has no answer.
+    fn going(&self) -> bool {
+        let waits = |over: &Over| over.clone().now_or_never().is_none();
+        self.over.values().any(waits)
+    }
+}
+
+/// Every quick action that can still be taken back, the oldest first.
+fn kept<'a>(
+    going: &'a mut [UndoQuick],
+    behind: &'a mut [UndoQuick],
+    last: &'a mut Option<UndoQuick>,
+) -> impl DoubleEndedIterator<Item = &'a mut UndoQuick> {
+    going.iter_mut().chain(behind).chain(last)
+}
+
+/// A read or star state a run changed in one account's copy of an email.
+#[derive(Clone)]
+struct Flag {
+    account: String,
+    /// The copy as it was.
+    mail: Mail,
+    change: mail::Change,
 }
 
 /// What a run changed in one conversation.
@@ -27,14 +57,16 @@ struct Changed {
     id: String,
     /// The conversation as it was, for when the list no longer has it.
     mail: Mail,
-    unread: Option<bool>,
-    starred: Option<bool>,
+    /// The copies it marked or starred: not those that were so already.
+    flags: Vec<Flag>,
     /// Labels it put on and took off, by id (not the folder it left the list for: that is
     /// `Nimbra::moved`).
     added: Vec<String>,
     removed: Vec<String>,
     /// It was in its inbox, and left it while it stays listed.
     inbox: bool,
+    /// It left its inbox, listed still or not.
+    archived: bool,
     /// It was snoozed: over again, or as it was snoozed before.
     remind: bool,
     snoozed: Option<Snooze>,
@@ -49,6 +81,8 @@ struct Relabelling {
     remove: Vec<String>,
     /// It leaves the inbox after this: not when the server refuses the folder.
     leaves: bool,
+    /// The folder of a quick action: refused, its other steps are taken back.
+    folder: bool,
 }
 
 /// A batch of them on its way (`Nimbra::prepare_relabels`).
@@ -94,6 +128,101 @@ impl Nimbra {
             self.mailbox.base(),
             View::Drafts | View::Scheduled | View::Spam | View::Trash
         ) && !self.in_scheduled()
+    }
+
+    /// Whether the open mailbox lists what is in the inbox, so what is archived or moved
+    /// leaves it: the Screener's rows are in the inbox too.
+    fn leaves_inbox(&self) -> bool {
+        inbox_like(self.mailbox) || self.in_screener() || self.in_shared_inbox()
+    }
+
+    /// The copies `mail` stands for that can be changed, each with its account: its own, and
+    /// the other accounts' (Combine duplicate emails).
+    fn copies(&self, mail: &Mail) -> Vec<(String, Mail)> {
+        let others = mail.duplicates.iter().cloned();
+        std::iter::once(mail.raw_primary())
+            .chain(others.filter(|copy| self.client_for(copy.account.as_deref()).is_some()))
+            .map(|copy| (self.account_of(&copy).to_string(), copy))
+            .collect()
+    }
+
+    /// What `plan` changes in the read and star state of each copy of `mail`.
+    fn flags(&self, mail: &Mail, plan: &Plan) -> Vec<Flag> {
+        let mut flags = Vec::new();
+        for (account, mut copy) in self.copies(mail) {
+            copy.html = None;
+            let read = plan.unread.filter(|on| copy.unread != *on);
+            let star = plan.starred.filter(|on| copy.starred != *on);
+            let changes = [
+                read.map(|unread| match unread {
+                    true => mail::Change::MarkUnread,
+                    false => mail::Change::MarkRead,
+                }),
+                star.map(|starred| match starred {
+                    true => mail::Change::Star,
+                    false => mail::Change::Unstar,
+                }),
+            ];
+            flags.extend(changes.into_iter().flatten().map(|change| Flag {
+                account: account.clone(),
+                mail: copy.clone(),
+                change,
+            }));
+        }
+        flags
+    }
+
+    /// Takes back one `Flag`, in its own copy alone.
+    fn unflag(&mut self, flag: &Flag, cx: &mut Context<Self>) {
+        let Some(back) = super::kept::opposite(flag.change) else {
+            return;
+        };
+        let is_so = |mail: &Mail| match back {
+            mail::Change::MarkUnread => mail.unread,
+            mail::Change::MarkRead => !mail.unread,
+            mail::Change::Star => mail.starred,
+            _ => !mail.starred,
+        };
+        let reads = matches!(back, mail::Change::MarkUnread | mail::Change::MarkRead);
+        let id = message_window::key_of(&flag.mail);
+        let row = if let Some(row) = self.row_of(&id, &flag.account) {
+            if reads && row == self.selected {
+                self.keep_unread(back == mail::Change::MarkUnread);
+            }
+            let own = self.mails[row].raw_primary();
+            if is_so(&own) {
+                return;
+            }
+            if reads {
+                self.recount_mail(&own, back);
+            }
+            self.mails[row].flag_copy(None, back);
+            self.sync(row, back, false, cx);
+            row
+        } else if let Some((row, at)) = self.copy_at(&id, &flag.account) {
+            let copy = self.mails[row].duplicates[at].clone();
+            if is_so(&copy) || !self.change_copy(&copy, back, cx) {
+                return;
+            }
+            self.mails[row].flag_copy(Some(at), back);
+            row
+        } else {
+            // No longer listed: by its id.
+            self.change_unlisted(&flag.mail, &flag.account, back, cx);
+            return;
+        };
+        if self.mailbox == View::ALL_INBOXES && !self.mails[row].duplicates.is_empty() {
+            self.refresh_duplicate_overlap();
+        }
+    }
+
+    /// The row standing for `account`'s copy `id` of an email, and which of its copies it is.
+    fn copy_at(&self, id: &str, account: &str) -> Option<(usize, usize)> {
+        self.mails.iter().enumerate().find_map(|(row, mail)| {
+            let is =
+                |copy: &Mail| copy.id.as_deref() == Some(id) && self.account_of(copy) == account;
+            Some((row, mail.duplicates.iter().position(is)?))
+        })
     }
 
     /// Runs the quick action `id` on the open or picked conversations.
@@ -160,7 +289,7 @@ impl Nimbra {
         cx: &mut Context<Self>,
     ) {
         // Everything there is to do, before anything changes.
-        let from_inbox = inbox_like(self.mailbox) || self.in_shared_inbox();
+        let from_inbox = self.leaves_inbox();
         // A message listed on its own is snoozed with its conversation, as Snooze does.
         // Only the snooze is for the whole conversation, the other steps for those picked.
         let picked: Vec<usize> = (rows.iter().copied())
@@ -185,9 +314,23 @@ impl Nimbra {
                 false => &only_reminded,
             };
             let account = self.account_of(mail).to_string();
+            // A combined row shows what its copies add up to: one that is not as wanted yet
+            // is a step to do.
+            let copies = match mail.duplicates.is_empty() {
+                true => Vec::new(),
+                false => self.copies(mail),
+            };
+            let unread = match action.read {
+                Some(read) if copies.iter().any(|(_, copy)| copy.unread == read) => read,
+                _ => mail.unread,
+            };
+            let starred = match action.star {
+                Some(star) if copies.iter().any(|(_, copy)| copy.starred != star) => !star,
+                _ => mail.starred,
+            };
             let now = Now {
-                unread: mail.unread,
-                starred: mail.starred,
+                unread,
+                starred,
                 labels: &mail.labels,
                 in_inbox: from_inbox || mail.labels.iter().any(|l| l == "INBOX"),
                 from_inbox,
@@ -336,7 +479,7 @@ impl Nimbra {
         said: SharedString,
         cx: &mut Context<Self>,
     ) {
-        let from_inbox = inbox_like(self.mailbox) || self.in_shared_inbox();
+        let from_inbox = self.leaves_inbox();
         let visible = self.visible();
         self.put_quick_behind();
         let mut changed: Vec<Changed> = Vec::new();
@@ -347,11 +490,11 @@ impl Nimbra {
             changed.push(Changed {
                 account: self.account_of(&mail).to_string(),
                 id: message_window::key_of(&mail),
-                unread: plan.unread.map(|unread| !unread),
-                starred: plan.starred.map(|starred| !starred),
+                flags: self.flags(&self.mails[*row], plan),
                 added: Vec::new(),
                 removed: Vec::new(),
                 inbox: plan.archive && !from_inbox,
+                archived: plan.archive,
                 remind: plan.remind,
                 snoozed: self.snooze_of(&mail).filter(|_| plan.remind),
                 mail,
@@ -392,6 +535,7 @@ impl Nimbra {
                 let into = self.relabel_row(row, std::slice::from_ref(folder), &[], cx);
                 moving.extend(into.map(|into| Relabelling {
                     leaves: plan.archive,
+                    folder: true,
                     ..into
                 }));
             }
@@ -504,6 +648,7 @@ impl Nimbra {
             .chain(archived.keys())
             .cloned()
             .collect();
+        let mut over = HashMap::new();
         for account in &accounts {
             let take = |of: &mut HashMap<String, Vec<Gathered>>| of.remove(account);
             let (marked, archived) = (take(&mut marked), take(&mut archived));
@@ -512,7 +657,8 @@ impl Nimbra {
             let after = self.send_relabels(tags, after, job, cx);
             let folder = moving.remove(account).unwrap_or_default();
             let after = self.send_relabels(folder, after, job, cx);
-            self.start_steps(archived.unwrap_or_default(), after, job, cx);
+            let last = self.start_in_order(archived.unwrap_or_default(), after, job, cx);
+            over.extend(last.map(|last| (account.clone(), last)));
         }
 
         if !leaving.is_empty() {
@@ -526,6 +672,7 @@ impl Nimbra {
                 .iter()
                 .filter_map(|row| self.undo_key(*row))
                 .collect(),
+            over,
         });
         if self.mailbox == View::ALL_INBOXES {
             self.refresh_duplicate_overlap();
@@ -689,6 +836,7 @@ impl Nimbra {
             add,
             remove,
             leaves: false,
+            folder: false,
         })
     }
 
@@ -710,6 +858,7 @@ impl Nimbra {
                     && first.add == change.add
                     && first.remove == change.remove
                     && first.leaves == change.leaves
+                    && first.folder == change.folder
                     && batch.waits == waits
                     && batch.ids.len() < BATCH
             });
@@ -808,6 +957,9 @@ impl Nimbra {
                                 // It stays in the inbox, and says why there.
                                 this.unfiled.insert((id, change.account.clone()), error);
                             } else {
+                                if change.folder {
+                                    this.quick_unfiled(&id, &change, cx);
+                                }
                                 said.get_or_insert(error);
                             }
                         }
@@ -860,6 +1012,27 @@ impl Nimbra {
         }
     }
 
+    /// The server refused the folder of a conversation that was in no inbox to leave: the
+    /// action's other steps are taken back, as it is done whole or not at all.
+    fn quick_unfiled(&mut self, id: &str, change: &Relabelling, cx: &mut Context<Self>) {
+        let account = &change.account;
+        let all = kept(
+            &mut self.quick_going,
+            &mut self.quick_behind,
+            &mut self.undo_quick,
+        );
+        for quick in all.rev() {
+            let of = |was: &&mut Changed| was.id == id && was.account == *account;
+            if let Some(was) = quick.rows.iter_mut().find(of) {
+                // The folder is off already (`relabel_back`), and the row in the list.
+                was.added.retain(|label| !change.add.contains(label));
+                quick.left.retain(|(i, a)| i != id || a != account);
+                break;
+            }
+        }
+        self.take_back_steps(id, account, cx);
+    }
+
     /// The conversation did not leave the inbox after all (refused, or cancelled): its
     /// reminder is taken back and the other accounts' copies are back in their inboxes.
     /// Refused, its other steps are taken back too: an action is done whole or not at all.
@@ -877,7 +1050,11 @@ impl Nimbra {
         for copies in self.removed_duplicates.values_mut() {
             copies.retain(|copy| copy.account != account || copy.mail.id.as_deref() != Some(id));
         }
-        let quicks = self.quick_behind.iter_mut().chain(&mut self.undo_quick);
+        let quicks = kept(
+            &mut self.quick_going,
+            &mut self.quick_behind,
+            &mut self.undo_quick,
+        );
         let found = quicks.rev().find_map(|quick| {
             let at = quick.left.iter().position(|k| *k == key);
             let was = (quick.rows.iter_mut())
@@ -912,7 +1089,11 @@ impl Nimbra {
     /// Takes back what the last quick action on this conversation did to it, which Undo then
     /// no longer has to.
     fn take_back_steps(&mut self, id: &str, account: &str, cx: &mut Context<Self>) {
-        let quicks = self.quick_behind.iter_mut().chain(&mut self.undo_quick);
+        let quicks = kept(
+            &mut self.quick_going,
+            &mut self.quick_behind,
+            &mut self.undo_quick,
+        );
         let Some(was) = quicks.rev().find_map(|quick| {
             let of = |was: &Changed| was.id == id && was.account == account;
             let at = quick.rows.iter().position(of)?;
@@ -927,8 +1108,9 @@ impl Nimbra {
         let steps = UndoQuick {
             rows: vec![was],
             left: Vec::new(),
+            over: HashMap::new(),
         };
-        self.undo_quick_steps(steps, |_, _| {}, cx);
+        self.undo_quick_steps(steps, |_, _| None, cx);
     }
 
     /// Puts the other accounts' copies of `key`, archived with it, back in their inboxes. One
@@ -951,7 +1133,11 @@ impl Nimbra {
 
     /// The conversation's part of a quick action was cancelled: its reminder is taken back.
     pub(super) fn quick_not_reminded(&mut self, account: &str, id: &str, cx: &mut Context<Self>) {
-        let quicks = self.quick_behind.iter_mut().chain(&mut self.undo_quick);
+        let quicks = kept(
+            &mut self.quick_going,
+            &mut self.quick_behind,
+            &mut self.undo_quick,
+        );
         let was = (quicks.rev().flat_map(|quick| &mut quick.rows))
             .find(|was| was.remind && was.id == id && was.account == account);
         if let Some(was) = was {
@@ -971,10 +1157,50 @@ impl Nimbra {
         let there: HashSet<ThreadKey> = (self.history.iter())
             .filter_map(|row| self.undo_key(*row))
             .collect();
-        for quick in &mut self.quick_behind {
-            quick.left.retain(|key| there.contains(key));
+        let reached = |quick: &UndoQuick| quick.left.iter().any(|key| there.contains(key));
+        let (behind, gone) = std::mem::take(&mut self.quick_behind)
+            .into_iter()
+            .partition(reached);
+        self.quick_behind = behind;
+        self.keep_going(gone);
+    }
+
+    /// Those of `quicks` still being sent are kept for what is refused or cancelled, though
+    /// Undo no longer reaches them.
+    fn keep_going(&mut self, quicks: Vec<UndoQuick>) {
+        self.quick_going.extend(quicks);
+        self.quick_going.retain(UndoQuick::going);
+    }
+
+    /// Undo has nothing of the list any more: its rows are other ones now.
+    pub(super) fn forget_undo(&mut self) {
+        self.history.clear();
+        self.history_groups.clear();
+        let mut quicks = std::mem::take(&mut self.quick_behind);
+        quicks.extend(self.undo_quick.take());
+        self.keep_going(quicks);
+    }
+
+    /// `account`'s mail goes from what quick actions can take back. Whether that was all the
+    /// last one did.
+    pub(super) fn forget_quick_of(&mut self, account: &str) -> bool {
+        let all = kept(
+            &mut self.quick_going,
+            &mut self.quick_behind,
+            &mut self.undo_quick,
+        );
+        for quick in all {
+            quick.rows.retain(|was| was.account != account);
+            quick.left.retain(|(_, of)| of != account);
+            for was in &mut quick.rows {
+                was.flags.retain(|flag| flag.account != account);
+            }
         }
+        self.quick_going.retain(|quick| !quick.rows.is_empty());
         self.quick_behind.retain(|quick| !quick.left.is_empty());
+        self.undo_quick
+            .take_if(|quick| quick.rows.is_empty())
+            .is_some()
     }
 
     /// The quick action, not the last one, that took these `rows` off the list.
@@ -995,73 +1221,85 @@ impl Nimbra {
 
     /// Undo for a quick action: its rows back in the list (`back`), then read, star and tags
     /// as they were, and in the inbox again what left it while it stayed listed. All of it is
-    /// one action in the queue.
+    /// one action in the queue, sent once the action itself has its answers and what `back`
+    /// returns is over.
     pub(super) fn undo_quick_steps(
         &mut self,
         quick: UndoQuick,
-        back: impl FnOnce(&mut Self, &mut Context<Self>),
+        back: impl FnOnce(&mut Self, &mut Context<Self>) -> Option<Over>,
         cx: &mut Context<Self>,
     ) {
         self.unremind(&quick.rows, cx);
         let mut relabelled = Vec::new();
+        let mut filed = None;
         let outer = self.gathering.replace(Vec::new());
         self.gather(cx, |this, cx| {
-            back(this, cx);
-            for was in quick.rows {
+            filed = back(this, cx);
+            for mut was in quick.rows {
+                // It left the list, and `back` had no row for it (listed anew meanwhile):
+                // back by its id, with all that its row would have brought back.
+                let key: ThreadKey = (was.id.clone(), was.account.clone());
+                if quick.left.contains(&key) && this.removed_by.remove(&key).is_some() {
+                    was.inbox = was.archived;
+                    was.added.extend(this.moved.remove(&key));
+                    was.removed.extend(this.left_folder.remove(&key));
+                    this.copies_stay(&key, None, cx);
+                }
                 match this.row_of(&was.id, &was.account) {
                     Some(row) => {
                         relabelled.extend(this.relabel_row(row, &was.removed, &was.added, cx));
                         if was.inbox {
+                            this.done[row] = false;
                             if !this.mails[row].labels.iter().any(|l| l == "INBOX") {
                                 this.recount(row, mail::Change::Unarchive);
                                 this.mails[row].labels.push("INBOX".into());
                             }
                             this.sync(row, mail::Change::Unarchive, false, cx);
                         }
-                        if let Some(starred) = was.starred {
-                            this.set_row_starred(row, starred, cx);
-                        }
-                        if let Some(unread) = was.unread {
-                            this.put_unread(row, unread, cx);
-                        }
                     }
                     // No longer listed: by its id.
                     None => {
-                        let changes = [
-                            was.inbox.then_some(mail::Change::Unarchive),
-                            was.starred.map(|on| match on {
-                                true => mail::Change::Star,
-                                false => mail::Change::Unstar,
-                            }),
-                            was.unread.map(|on| match on {
-                                true => mail::Change::MarkUnread,
-                                false => mail::Change::MarkRead,
-                            }),
-                        ];
-                        for change in changes.into_iter().flatten() {
-                            this.change_unlisted(&was.mail, &was.account, change, cx);
+                        if was.inbox {
+                            let back = mail::Change::Unarchive;
+                            this.change_unlisted(&was.mail, &was.account, back, cx);
                         }
                         if !(was.added.is_empty() && was.removed.is_empty())
                             && let Some(client) = this.client_for(Some(&was.account))
                         {
                             relabelled.push(Relabelling {
                                 client,
-                                account: was.account,
-                                id: was.id,
+                                account: was.account.clone(),
+                                id: was.id.clone(),
                                 add: was.removed,
                                 remove: was.added,
                                 leaves: false,
+                                folder: false,
                             });
                         }
                     }
+                }
+                for flag in was.flags.iter().rev() {
+                    this.unflag(flag, cx);
                 }
             }
         });
         let gathered = std::mem::replace(&mut self.gathering, outer).unwrap_or_default();
         let job = self.begin_job(&gathered, cx);
         let relabelled = self.prepare_relabels(relabelled, cx);
-        let over = self.start_in_order(gathered, None, job, cx);
-        self.send_relabels(relabelled, over, job, cx);
+        // After what the action itself still sends, or that would be the last word. One
+        // account never waits for another.
+        let mut gathered = by_account(gathered, |g| &g.account);
+        let mut relabelled = by_account(relabelled, |(r, _)| &r.change.account);
+        let accounts: HashSet<String> = (gathered.keys().chain(relabelled.keys()))
+            .cloned()
+            .collect();
+        for account in &accounts {
+            let after = filed.clone().or_else(|| quick.over.get(account).cloned());
+            let steps = gathered.remove(account).unwrap_or_default();
+            let after = self.start_in_order(steps, after, job, cx);
+            let labels = relabelled.remove(account).unwrap_or_default();
+            self.send_relabels(labels, after, job, cx);
+        }
         cx.notify();
     }
 }

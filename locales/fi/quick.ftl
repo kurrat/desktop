@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] tilillä { $accounts } ei ole avainsanaa ”{ $tag }”
-       *[other] tileillä { $accounts } ei ole avainsanaa ”{ $tag }”
+        [one] tilillä { $accounts } ei ole tunnistetta ”{ $tag }”
+       *[other] tileillä { $accounts } ei ole tunnistetta ”{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } on nyt käytössä: { $names }. Tallennus siirtää se
 quick-steps = Vaiheet
 quick-step-read = Luettu tai lukematon
 quick-step-star = Tähti
-quick-step-add-tags = Lisää avainsanoja
-quick-step-remove-tags = Poista avainsanoja
+quick-step-add-tags = Lisää tunnisteita
+quick-step-remove-tags = Poista tunnisteita
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Muistuta minua
 quick-no-reminder = Ei muistutusta
@@ -81,9 +81,9 @@ quick-mark-read = Merkitse luetuksi
 quick-mark-unread = Merkitse lukemattomaksi
 quick-star-on = Lisää tähti
 quick-star-off = Poista tähti
-quick-choose-tag = Valitse avainsana…
-quick-no-tags = Ei vielä avainsanoja
-quick-all-tags = Ei muita avainsanoja
+quick-choose-tag = Valitse tunniste…
+quick-no-tags = Ei vielä tunnisteita
+quick-all-tags = Ei muita tunnisteita
 # The ✕ on a tag in the list.
 quick-tag-off = Poista ”{ $tag }” luettelosta
 quick-then-stay = Jätä paikalleen

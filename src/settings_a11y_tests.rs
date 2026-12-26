@@ -483,6 +483,7 @@ fn a_quick_action_is_read_and_changed_with_a_screen_reader() {
     redraw(&mut scx);
     let tree = A11yTree::of(&mut scx);
     tree.expect("Heading", &t!("quick-title-edit"));
+    tree.expect("TextInput", &t!("quick-name"));
     tree.expect("RadioGroup", &t!("quick-step-read"));
     tree.expect("RadioGroup", &t!("quick-step-star"));
     tree.expect("ComboBox", &t!("quick-step-add-tags"));

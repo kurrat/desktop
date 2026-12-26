@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } hesabında “{ $tag }” işareti yok
-       *[other] { $accounts } hesaplarında “{ $tag }” işareti yok
+        [one] { $accounts } hesabında “{ $tag }” etiketi yok
+       *[other] { $accounts } hesaplarında “{ $tag }” etiketi yok
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } şu anda şunun için kullanılıyor: { $names }. Kayd
 quick-steps = Adımlar
 quick-step-read = Okundu veya okunmadı
 quick-step-star = Yıldız
-quick-step-add-tags = İşaret ekle
-quick-step-remove-tags = İşaret kaldır
+quick-step-add-tags = Etiket ekle
+quick-step-remove-tags = Etiket kaldır
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Anımsat
 quick-no-reminder = Anımsatma yok
@@ -81,9 +81,9 @@ quick-mark-read = Okundu olarak işaretle
 quick-mark-unread = Okunmadı olarak işaretle
 quick-star-on = Yıldızla
 quick-star-off = Yıldızı kaldır
-quick-choose-tag = İşaret seç…
-quick-no-tags = Henüz işaret yok
-quick-all-tags = Başka işaret yok
+quick-choose-tag = Etiket seç…
+quick-no-tags = Henüz etiket yok
+quick-all-tags = Başka etiket yok
 # The ✕ on a tag in the list.
 quick-tag-off = “{ $tag }” işaretini listeden çıkar
 quick-then-stay = Yerinde bırak

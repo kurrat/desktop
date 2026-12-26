@@ -26,8 +26,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] в обліковому записі { $accounts } немає тегу «{ $tag }»
-       *[other] в облікових записах { $accounts } немає тегу «{ $tag }»
+        [one] в обліковому записі { $accounts } немає мітки «{ $tag }»
+       *[other] в облікових записах { $accounts } немає мітки «{ $tag }»
     }
 quick-not-connected =
     { $count ->
@@ -69,8 +69,8 @@ quick-key-used = { $key } зараз використовує: { $names }. Пі�
 quick-steps = Кроки
 quick-step-read = Прочитано або не прочитано
 quick-step-star = Зірочка
-quick-step-add-tags = Додати теги
-quick-step-remove-tags = Прибрати теги
+quick-step-add-tags = Додати мітки
+quick-step-remove-tags = Прибрати мітки
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Нагадати
 quick-no-reminder = Без нагадування
@@ -85,9 +85,9 @@ quick-mark-read = Позначити прочитаним
 quick-mark-unread = Позначити непрочитаним
 quick-star-on = Позначити зірочкою
 quick-star-off = Зняти зірочку
-quick-choose-tag = Вибрати тег…
-quick-no-tags = Тегів ще немає
-quick-all-tags = Інших тегів немає
+quick-choose-tag = Вибрати мітку…
+quick-no-tags = Міток ще немає
+quick-all-tags = Інших міток немає
 # The ✕ on a tag in the list.
 quick-tag-off = Прибрати «{ $tag }» зі списку
 quick-then-stay = Залишити на місці

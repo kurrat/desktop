@@ -21,7 +21,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts } har ikke stikkordet «{ $tag }»
+       *[other] { $accounts } har ikke etiketten «{ $tag }»
     }
 quick-not-connected =
     { $count ->
@@ -62,8 +62,8 @@ quick-key-used = { $key } brukes nå av { $names }. Når du lagrer, overtas tast
 quick-steps = Trinn
 quick-step-read = Lest eller ulest
 quick-step-star = Stjerne
-quick-step-add-tags = Legg til stikkord
-quick-step-remove-tags = Fjern stikkord
+quick-step-add-tags = Legg til etiketter
+quick-step-remove-tags = Fjern etiketter
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Påminn meg
 quick-no-reminder = Ingen påminnelse
@@ -78,9 +78,9 @@ quick-mark-read = Marker som lest
 quick-mark-unread = Marker som ulest
 quick-star-on = Stjernemerk
 quick-star-off = Fjern stjerne
-quick-choose-tag = Velg et stikkord…
-quick-no-tags = Ingen stikkord ennå
-quick-all-tags = Ingen andre stikkord
+quick-choose-tag = Velg en etikett…
+quick-no-tags = Ingen etiketter ennå
+quick-all-tags = Ingen andre etiketter
 # The ✕ on a tag in the list.
 quick-tag-off = Ta «{ $tag }» av listen
 quick-then-stay = La den ligge

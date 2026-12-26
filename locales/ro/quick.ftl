@@ -24,8 +24,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } nu are marcajul „{ $tag }”
-       *[other] { $accounts } nu au marcajul „{ $tag }”
+        [one] { $accounts } nu are eticheta „{ $tag }”
+       *[other] { $accounts } nu au eticheta „{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -67,8 +67,8 @@ quick-key-used = { $key } este folosită acum de: { $names }. La salvare trece l
 quick-steps = Pași
 quick-step-read = Citit sau necitit
 quick-step-star = Stea
-quick-step-add-tags = Adaugă marcaje
-quick-step-remove-tags = Elimină marcaje
+quick-step-add-tags = Adaugă etichete
+quick-step-remove-tags = Elimină etichete
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Amintește-mi
 quick-no-reminder = Fără memento
@@ -83,9 +83,9 @@ quick-mark-read = Marchează ca citit
 quick-mark-unread = Marchează ca necitit
 quick-star-on = Adaugă stea
 quick-star-off = Elimină steaua
-quick-choose-tag = Alege un marcaj…
-quick-no-tags = Niciun marcaj încă
-quick-all-tags = Niciun alt marcaj
+quick-choose-tag = Alege o etichetă…
+quick-no-tags = Nicio etichetă încă
+quick-all-tags = Nicio altă etichetă
 # The ✕ on a tag in the list.
 quick-tag-off = Scoate „{ $tag }” din listă
 quick-then-stay = Las-o unde este

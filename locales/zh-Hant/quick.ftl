@@ -19,7 +19,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts }沒有標記「{ $tag }」
+       *[other] { $accounts }沒有標籤「{ $tag }」
     }
 quick-not-connected =
     { $count ->
@@ -59,8 +59,8 @@ quick-key-used = { $key } 目前用於{ $names }。儲存後會改用於此動�
 quick-steps = 步驟
 quick-step-read = 已讀或未讀
 quick-step-star = 星號
-quick-step-add-tags = 加入標記
-quick-step-remove-tags = 移除標記
+quick-step-add-tags = 加入標籤
+quick-step-remove-tags = 移除標籤
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = 提醒我
 quick-no-reminder = 不提醒
@@ -75,9 +75,9 @@ quick-mark-read = 標示為已讀
 quick-mark-unread = 標示為未讀
 quick-star-on = 加上星號
 quick-star-off = 移除星號
-quick-choose-tag = 選擇標記…
-quick-no-tags = 還沒有標記
-quick-all-tags = 沒有其他標記
+quick-choose-tag = 選擇標籤…
+quick-no-tags = 還沒有標籤
+quick-all-tags = 沒有其他標籤
 # The ✕ on a tag in the list.
 quick-tag-off = 從列表中移除「{ $tag }」
 quick-then-stay = 留在原處
@@ -85,7 +85,7 @@ quick-then-archive = 封存
 quick-then-move = 移動
 quick-folder = 資料夾
 quick-folder-detail = 在每個對話所屬的帳號中依名稱尋找。
-quick-choose-folder = 選擇檔案夾…
+quick-choose-folder = 選擇資料夾…
 # Folders or tags that were renamed or deleted, or are in no account that is on.
 quick-missing = 目前沒有帳號包含：{ $names }
 quick-save = 儲存

@@ -328,20 +328,24 @@ fn visible_part(full: Bounds, clip: Bounds, left: f32) -> Bounds {
 }
 
 /// What every page this view shows has in its head, after the mail's defaults: the page
-/// never scrolls by itself (only `scroll_to` moves it), and `mark` when it is darkened.
+/// never scrolls by itself (only `scroll_to` moves it), and when it is darkened `mark` and
+/// the dark surface of the colours chosen, as the view may have been made in other ones.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn head(mark: &str, darkened: bool) -> String {
     let mut head = String::from("<style>html{overflow-y:hidden!important}</style>");
     if darkened {
-        head.push_str(&format!("<meta name=\"nimbra-darken\" content=\"{mark}\">"));
+        let [r, g, b] = crate::theme::Theme::dark_surface();
+        head.push_str(&format!(
+            "<meta name=\"nimbra-darken\" content=\"{mark} {r} {g} {b}\">"
+        ));
     }
     head
 }
 
-/// `dark_mail.js`, made to darken only a page with `mark`.
+/// `dark_mail.js`, made to darken only a page with `mark`, in the colour beside it (`head`).
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn dark_script(mark: &str) -> String {
-    dark_mail().replacen(
+    DARK_MAIL.replacen(
         "const ONLY_WITH = null;",
         &format!("const ONLY_WITH = '{mark}';"),
         1,
@@ -349,12 +353,12 @@ fn dark_script(mark: &str) -> String {
 }
 
 /// `dark_mail.js` with the dark surface of the colours chosen.
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", test))]
+#[cfg(target_os = "macos")]
 fn dark_mail() -> String {
     let [r, g, b] = crate::theme::Theme::dark_surface();
     DARK_MAIL.replacen(
-        "const SURFACE = [14, 14, 20];",
-        &format!("const SURFACE = [{r}, {g}, {b}];"),
+        "let SURFACE = [14, 14, 20];",
+        &format!("let SURFACE = [{r}, {g}, {b}];"),
         1,
     )
 }
@@ -397,7 +401,7 @@ fn anchor_for(current: f32, seen: Bounds, full: Bounds, view: f32) -> f32 {
 }
 
 /// x, y, width and height, in window points.
-type Bounds = (f32, f32, f32, f32);
+pub type Bounds = (f32, f32, f32, f32);
 
 /// Where `hole` (window points) is in a view placed at `frame`, from the view's top-left
 /// corner; `None` for no hole, an empty one or one wholly outside the view. A view that
@@ -528,6 +532,46 @@ a.style.outline='2px solid rgb({r},{g},{b})';a.style.outlineOffset='2px'}})()"
     )
 }
 
+/// Run as the button goes down in an email: what is selected there now, for `SELECTING`.
+/// Run by the app, not the mail; fixed text, as the two below but for their numbers.
+pub const HELD: &str = "(function(){var s=window.getSelection();window.__nimbraHeld=\
+s?[s.anchorNode,s.anchorOffset,s.focusNode,s.focusOffset]:[]})()";
+
+/// Whether the pointer held down since `HELD` is selecting text: 1 when some is selected and
+/// it is not what was then. A picture or link dragged, or the selection itself, answers 0.
+pub const SELECTING: &str = "(function(){var s=window.getSelection(),h=window.__nimbraHeld;\
+return h&&s&&!s.isCollapsed&&!(h[0]===s.anchorNode&&h[1]===s.anchorOffset\
+&&h[2]===s.focusNode&&h[3]===s.focusOffset)?1:0})()";
+
+/// Takes the email's selection on to the text at `x` across the view and `y` down the email
+/// (CSS pixels, `held_point`), as the page does by itself only when the pointer moves.
+pub fn select_to(x: f32, y: f32) -> String {
+    format!(
+        "(function(x,y){{var w=window,s=w.getSelection();if(!s||!s.rangeCount)return;\
+var r=document.caretRangeFromPoint(Math.max(1,Math.min(x,w.innerWidth-2)),\
+Math.max(1,Math.min(y-w.scrollY,w.innerHeight-2)));\
+if(r)s.extend(r.startContainer,r.startOffset)}})({x:.2},{y:.2})"
+    )
+}
+
+/// Where the pointer at `at` is in an email placed at `full` and shown inside `clip` (window
+/// points), for `select_to`: across the view and down the email, in CSS pixels at `zoom`.
+/// Off the part that shows, the nearest place in it.
+pub fn held_point(at: (f32, f32), full: Bounds, clip: Bounds, zoom: f32) -> (f32, f32) {
+    let within = |v: f32, from: f32, size: f32| v.min(from + size - 1.).max(from);
+    let seen = visible_part(full, clip, 0.);
+    let y = if seen.3 > 0. {
+        within(at.1, seen.1, seen.3)
+    } else {
+        at.1
+    };
+    let zoom = zoom.max(0.01);
+    (
+        (within(at.0, full.0, full.2) - full.0) / zoom,
+        (within(y, full.1, full.3) - full.1) / zoom,
+    )
+}
+
 /// A link the keyboard pressed in an email (Return on its stop): followed as a click on it
 /// is, only if it may leave the app (`leaves_app`).
 pub fn follow_pressed_link(link: &str, account: Option<String>, window: gpui::AnyWindowHandle) {
@@ -580,6 +624,21 @@ pub use other::{HtmlView, MOVES_AHEAD_WHILE_SCROLLING, SNAPSHOT_FORMAT, TALLEST_
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pointer_held_past_the_column_is_at_the_edge_of_what_shows() {
+        // An email 2000 tall scrolled 500 up, in a column from 100 to 700.
+        let (full, clip) = ((200., -400., 600., 2000.), (200., 100., 600., 600.));
+        assert_eq!(held_point((250., 300.), full, clip, 1.), (50., 700.));
+        assert_eq!(held_point((250., 900.), full, clip, 1.), (50., 1099.));
+        assert_eq!(held_point((100., 20.), full, clip, 1.), (0., 500.));
+        assert_eq!(held_point((250., 300.), full, clip, 2.), (25., 350.));
+        // Scrolled away above the pointer, or not reached yet: its end, or its start.
+        let above = (200., -2400., 600., 2000.);
+        assert_eq!(held_point((250., 300.), above, clip, 1.), (50., 1999.));
+        let below = (200., 900., 600., 2000.);
+        assert_eq!(held_point((250., 300.), below, clip, 1.), (50., 0.));
+    }
 
     #[test]
     fn a_hole_is_found_in_the_view_from_its_corner() {
@@ -694,10 +753,7 @@ mod tests {
         }
         assert!(!DARK_MAIL.contains('\0'));
         // The page it paints is the surface around it, in the colours chosen (`dark_mail`).
-        assert_eq!(
-            DARK_MAIL.matches("const SURFACE = [14, 14, 20];").count(),
-            1
-        );
+        assert_eq!(DARK_MAIL.matches("let SURFACE = [14, 14, 20];").count(), 1);
     }
 
     #[test]
@@ -907,7 +963,7 @@ mod tests {
         assert!(!script.contains("const ONLY_WITH = null;"));
         assert_eq!(mark().len(), 32);
         assert_ne!(mark(), mark());
-        assert!(head("abc123", true).contains("content=\"abc123\""));
+        assert!(head("abc123", true).contains("content=\"abc123 "));
         assert!(!head("abc123", false).contains("abc123"));
     }
 }

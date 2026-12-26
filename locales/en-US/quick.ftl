@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } has no tag “{ $tag }”
-       *[other] { $accounts } have no tag “{ $tag }”
+        [one] { $accounts } has no label “{ $tag }”
+       *[other] { $accounts } have no label “{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } is used by { $names }. Saving takes it.
 quick-steps = Steps
 quick-step-read = Read or unread
 quick-step-star = Star
-quick-step-add-tags = Add tags
-quick-step-remove-tags = Remove tags
+quick-step-add-tags = Add labels
+quick-step-remove-tags = Remove labels
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Remind me
 quick-no-reminder = No reminder
@@ -81,9 +81,9 @@ quick-mark-read = Mark read
 quick-mark-unread = Mark unread
 quick-star-on = Star
 quick-star-off = Remove star
-quick-choose-tag = Choose a tag…
-quick-no-tags = No tags yet
-quick-all-tags = No other tags
+quick-choose-tag = Choose a label…
+quick-no-tags = No labels yet
+quick-all-tags = No other labels
 # The ✕ on a tag in the list.
 quick-tag-off = Take “{ $tag }” off the list
 quick-then-stay = Leave it there

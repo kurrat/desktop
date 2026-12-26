@@ -22,8 +22,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } nuk ka shenjë “{ $tag }”
-       *[other] { $accounts } nuk kanë shenjë “{ $tag }”
+        [one] { $accounts } nuk ka etiketë “{ $tag }”
+       *[other] { $accounts } nuk kanë etiketë “{ $tag }”
     }
 quick-not-connected =
     { $count ->
@@ -65,8 +65,8 @@ quick-key-used = { $key } përdoret tani nga: { $names }. Me ruajtjen kalon te k
 quick-steps = Hapat
 quick-step-read = E lexuar ose e palexuar
 quick-step-star = Ylli
-quick-step-add-tags = Shto shenja
-quick-step-remove-tags = Hiq shenja
+quick-step-add-tags = Shto etiketa
+quick-step-remove-tags = Hiq etiketa
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Më kujto
 quick-no-reminder = Pa kujtesë
@@ -81,9 +81,9 @@ quick-mark-read = Shëno si të lexuar
 quick-mark-unread = Shëno si të palexuar
 quick-star-on = Vendos yll
 quick-star-off = Hiq yllin
-quick-choose-tag = Zgjidh një shenjë…
-quick-no-tags = Ende pa shenja
-quick-all-tags = Nuk ka shenja të tjera
+quick-choose-tag = Zgjidh një etiketë…
+quick-no-tags = Ende pa etiketa
+quick-all-tags = Nuk ka etiketa të tjera
 # The ✕ on a tag in the list.
 quick-tag-off = Hiqe “{ $tag }” nga lista
 quick-then-stay = Lëre aty ku është

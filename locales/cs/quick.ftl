@@ -26,8 +26,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } nemá značku „{ $tag }“
-       *[other] { $accounts } nemají značku „{ $tag }“
+        [one] { $accounts } nemá štítek „{ $tag }“
+       *[other] { $accounts } nemají štítek „{ $tag }“
     }
 quick-not-connected =
     { $count ->
@@ -69,8 +69,8 @@ quick-key-used = { $key } teď používá { $names }. Uložením ji převezmeš.
 quick-steps = Kroky
 quick-step-read = Přečtené nebo nepřečtené
 quick-step-star = Hvězdička
-quick-step-add-tags = Přidat značky
-quick-step-remove-tags = Odebrat značky
+quick-step-add-tags = Přidat štítky
+quick-step-remove-tags = Odebrat štítky
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Připomenout
 quick-no-reminder = Bez připomenutí
@@ -85,9 +85,9 @@ quick-mark-read = Označit jako přečtené
 quick-mark-unread = Označit jako nepřečtené
 quick-star-on = Označit hvězdičkou
 quick-star-off = Odebrat hvězdičku
-quick-choose-tag = Vybrat značku…
-quick-no-tags = Zatím žádné značky
-quick-all-tags = Žádné další značky
+quick-choose-tag = Vybrat štítek…
+quick-no-tags = Zatím žádné štítky
+quick-all-tags = Žádné další štítky
 # The ✕ on a tag in the list.
 quick-tag-off = Odebrat „{ $tag }“ ze seznamu
 quick-then-stay = Nechat na místě

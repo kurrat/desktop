@@ -266,7 +266,11 @@ impl Nimbra {
         if id == self.account_id {
             self.inbox_unread()
         } else {
-            self.account_unread.get(id).copied().unwrap_or(0)
+            self.account_unread
+                .get(id)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(self.screened_unread(id, View::Inbox))
         }
     }
 
@@ -325,8 +329,7 @@ impl Nimbra {
         self.show_space(id);
         self.save_settings(cx);
         // Undo is of the Space left's rows, as a switch of mailbox forgets it.
-        self.history.clear();
-        self.history_groups.clear();
+        self.forget_undo();
         self.picked.clear();
         self.account_id = account;
         if self.mailbox == mailbox {

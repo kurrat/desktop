@@ -43,7 +43,7 @@ by the app (`src/webview/wpe/`), on both. See "Building and testing on Linux" an
 | `cmd` in key bindings | GPUI (`patches/gpui.patch`) | ⌘ | Ctrl | Ctrl |
 | Emails in their own formatting | `src/webview/` | WKWebView | WebView2 | WPE WebKit rendered offscreen and drawn by the app (`wpe/`); Nimbra's own reader without it |
 | Message editor | `src/editor.rs` | WKWebView | WebView2 | WPE WebKit, drawn by the app as the emails are (`webview::wpe::editor`); the plain editor without it |
-| System events (links, wake, appearance) | `src/integration.rs`, `src/freedesktop.rs` | AppKit | not yet | logind, NetworkManager, the Settings portal; the appearance from GPUI |
+| System events (links, wake, appearance) | `src/integration.rs`, `src/freedesktop.rs`, `src/network_windows.rs` | AppKit | the network; not yet the rest | logind, NetworkManager, the Settings portal; the appearance from GPUI |
 | Notifications | `src/notify.rs`, `src/notify_windows.rs`, `src/freedesktop.rs` | UserNotifications | toasts; a click comes back as a `nimbra:` link | Desktop Notifications over D-Bus (`freedesktop::notifications`) |
 | Unread count on the app's icon | `src/system.rs`, `src/taskbar.rs`, `src/tray_badge_windows.rs`, `src/freedesktop.rs` | the Dock's badge | a red count over the taskbar button and on the tray icon | Unity's LauncherEntry signal (GNOME's dock, KDE, Plank) |
 | Open at login | `src/system.rs`, `src/freedesktop.rs` | Login Items | not yet | an XDG autostart entry |
@@ -89,7 +89,9 @@ When it can't, the log says why and emails show in Nimbra's own reader. A build 
 WebKit's files still builds, with no web views.
 WPE WebKit always runs its web and network processes in bubblewrap, and ends the app when
 it can't start them: before the first view, Nimbra checks that `/usr/bin/bwrap` and
-`/usr/bin/xdg-dbus-proxy` are there and that bubblewrap runs (`wpe::sandbox`). If not, it
+`/usr/bin/xdg-dbus-proxy` are there, that bubblewrap runs, and that the proxy starts with only
+the folders WebKit's sandbox gives it (`wpe::sandbox`; on NixOS its libraries are in
+`/nix/store`, which is not one of them). If not, it
 keeps its own reader and plain editor and says why in the log; it never turns the sandbox
 off (with `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` set by whoever started it, there is
 nothing to check).

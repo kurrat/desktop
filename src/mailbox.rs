@@ -36,7 +36,7 @@ impl Wanted {
 const DRAFTS_SETTLE: [Duration; 2] = [Duration::from_secs(6), Duration::from_secs(30)];
 
 /// The inbox categories, each of which takes a thread by its labels.
-const SPLIT_TABS: [View; 6] = [
+pub(super) const SPLIT_TABS: [View; 6] = [
     View::Primary,
     View::Updates,
     View::Promotions,
@@ -328,6 +328,12 @@ impl Nimbra {
             self.show_listed(view, Some(self.scheduled_rows()), cx);
             return;
         }
+        if view.base() == View::Screener {
+            self.enter_mailbox(view);
+            self.show_listed(view, Some(self.screener_rows(view.is_every())), cx);
+            self.check_screener(cx);
+            return;
+        }
         // Show what we already have for this mailbox, then refresh it quietly.
         // A mailbox seen before (this session or on disk) shows at once, even when it
         // was empty: "Nothing in …" is known, so there is no loading screen for it.
@@ -396,8 +402,6 @@ impl Nimbra {
         self.server_search = None;
         self.open_when_listed = None;
         self.undo_in_place = None;
-        self.undo_quick = None;
-        self.quick_behind.clear();
         self.undo_nested = None;
         self.picked.clear();
         self.reader_idle = true;
@@ -409,13 +413,14 @@ impl Nimbra {
         let view = self.mailbox;
         self.mails.clear();
         self.done.clear();
-        self.history.clear();
-        self.history_groups.clear();
+        self.forget_undo();
         self.selected = 0;
         self.status = Status::Loading;
         let sources = self.stored_sources(view);
         if view.base() == View::Scheduled {
             self.show_listed(view, Some(self.scheduled_rows()), cx);
+        } else if view.base() == View::Screener {
+            self.show_listed(view, Some(self.screener_rows(view.is_every())), cx);
         } else if sources.is_empty() {
             self.show_listed(view, None, cx);
         } else {
@@ -464,6 +469,11 @@ impl Nimbra {
     /// and brings it up to date.
     fn show_listed(&mut self, view: View, known: Option<Vec<Mail>>, cx: &mut Context<Self>) {
         let mut known = known.map(crate::data::flatten_mails);
+        // Drafts never listed here yet, its server out of reach: those kept on this computer
+        // show at once.
+        if known.is_none() && view.base() == View::Drafts && self.lists_local() {
+            known = Some(Vec::new());
+        }
         // With what was changed here since it was kept (`pending`).
         if let Some(mails) = known.as_mut() {
             let shown = self.account_id.clone();
@@ -478,6 +488,7 @@ impl Nimbra {
             );
             // Discarded drafts, until a listing no longer has them.
             self.leave_out_hidden_drafts(view, &shown, mails);
+            self.leave_out_gone(mails);
         }
         if let Some(mails) = &known {
             self.cache.insert(view, mails.clone());
@@ -492,11 +503,8 @@ impl Nimbra {
         }
         self.mails = mails;
         self.done = vec![false; self.mails.len()];
-        self.history.clear();
-        self.history_groups.clear();
+        self.forget_undo();
         self.undo_in_place = None;
-        self.undo_quick = None;
-        self.quick_behind.clear();
         self.undo_nested = None;
         self.selected = 0;
         if found {
@@ -685,8 +693,7 @@ impl Nimbra {
         self.enter_mailbox(view);
         self.mails.clear();
         self.done.clear();
-        self.history.clear();
-        self.history_groups.clear();
+        self.forget_undo();
         self.selected = 0;
         self.status = Status::Loading;
         cx.notify();
@@ -827,6 +834,11 @@ impl Nimbra {
             self.show_scheduled(cx);
             return;
         }
+        if self.in_screener() {
+            self.check_screener(cx);
+            self.show_screener(cx);
+            return;
+        }
         if self.fetching() {
             self.sync_owed = true;
             return;
@@ -881,10 +893,6 @@ impl Nimbra {
         let stop = self.checks.stop_for(check);
         cx.spawn(async move |this, cx| {
             let result = within_unless(cx.background_executor(), stop, move || {
-                // Read before the feed: what it brings into an inbox is screened with it.
-                let screen = inbox_like(view)
-                    .then(|| store.as_deref().map(crate::blocking::Screen::load))
-                    .flatten();
                 let synced = listing::sync(
                     &*client,
                     &start,
@@ -901,6 +909,11 @@ impl Nimbra {
                     counts,
                     page,
                 } = synced;
+                // What the feed brings into an inbox is screened, its new senders looked up.
+                let screen = store.as_deref().filter(|_| inbox_like(view)).map(|store| {
+                    listing::screened_updates(&*client, store, view, &updates);
+                    crate::blocking::Screen::load(store)
+                });
                 anyhow::Ok(((latest, updates, counts, page), label_id, screen))
             })
             .await;
@@ -916,6 +929,8 @@ impl Nimbra {
                 match result {
                     Ok(((latest, updates, counts, page), label_id, screen)) => {
                         this.check_failures = 0;
+                        this.check_passed();
+                        this.answered(&this.account_id.clone());
                         this.synced_to.insert(this.record_for(view), latest);
                         this.checked.insert(this.record_for(view), asked);
                         if let Some(next) = page {
@@ -1007,9 +1022,10 @@ impl Nimbra {
         if self.mailbox.base() == View::Search {
             return;
         }
-        // All inboxes cannot be patched from one feed: list it again.
+        // All inboxes cannot be patched from one feed: list it again (Scheduled from the
+        // lists here).
         if self.mailbox.is_every() {
-            self.fetch_every(cx);
+            self.fetch_inbox(cx);
             self.checks.quiet();
             return;
         }
@@ -1116,6 +1132,7 @@ impl Nimbra {
                                 this.open_again(at, &open);
                             }
                             this.refill_if_on_its_way(&account, &id, cx);
+                            this.hide_discarded(&(id, account), cx);
                             filled += 1;
                         }
                         Ok(Opened::Fetched(messages)) => {
@@ -1127,6 +1144,7 @@ impl Nimbra {
                                 this.keep_loaded(&account, &this.mails[row]);
                                 this.open_again(row, &open);
                                 this.refill_if_on_its_way(&account, &id, cx);
+                                this.hide_discarded(&(id, account), cx);
                                 filled += 1;
                             }
                         }
@@ -1506,14 +1524,22 @@ impl Nimbra {
 
     /// Another account's store opened (at launch, or once it signed in): every account's
     /// mailbox on screen that it takes part in lists again, now with its mail. Listed before
-    /// it was open, that mailbox went without it.
+    /// it was open, that mailbox went without it. So did the account shown's own Snoozed and
+    /// Reminders, which have its snoozes: they are checked again too.
     pub(super) fn other_store_opened(&mut self, account: &str, cx: &mut Context<Self>) {
+        let own = [View::Snoozed, View::Reminders];
+        for view in own {
+            self.checked.remove(&self.record_for(view));
+        }
         // The list to show is still being read from disk: its mail goes in after that.
         if let Some(opening) = &mut self.opening {
             opening.late.push(account.to_string());
             return;
         }
         let view = self.mailbox;
+        if own.contains(&view) && self.status == Status::Ready {
+            self.refresh(cx);
+        }
         if !view.is_every() || view.base() == View::Search || self.status == Status::SignedOut {
             return;
         }
@@ -1595,8 +1621,12 @@ impl Nimbra {
             pages.extend(next.map(|next| (id, next)));
         }
         self.set_all_pages(view, pages);
-        // Not a listing, as in `arrived`: a thread asked for opens if it is there now, else
-        // it stays asked for.
+        self.relist_here(late, cx);
+    }
+
+    /// The list on screen again with these rows too, not a listing (as in `arrived`): a
+    /// thread asked for opens if it is there now, else it stays asked for.
+    fn relist_here(&mut self, late: Vec<Mail>, cx: &mut Context<Self>) {
         let pending = self.pending.clone();
         let notice = self.notice.clone();
         let wanted = self.open_when_listed.take();
@@ -1608,6 +1638,81 @@ impl Nimbra {
         {
             self.open_when_listed = Some(wanted);
         }
+    }
+
+    /// Takes the rows of an account signed out or turned off, not the one shown, out of the
+    /// list on screen, and those cleared from it, so Undo brings none back. A combined row
+    /// stays, as the other accounts' copies. Its conversation open, the reader waits for
+    /// another to be picked.
+    pub(super) fn unlist(&mut self, account: &str, cx: &mut Context<Self>) {
+        let theirs = |this: &Self, row: usize| {
+            let mail = this.mails.get(row);
+            mail.is_some_and(|mail| this.account_of(mail) == account)
+        };
+        let copied = |mail: &Mail| {
+            let mut copies = mail.duplicates.iter();
+            copies.any(|copy| copy.account.as_deref() == Some(account))
+        };
+        if !(0..self.mails.len()).any(|row| theirs(self, row) || copied(&self.mails[row])) {
+            return;
+        }
+        for position in (0..self.history.len()).rev() {
+            let row = self.history[position];
+            if theirs(self, row) {
+                if !self.hand_over(row) {
+                    self.forget_cleared(position, cx);
+                }
+            } else {
+                self.mails[row]
+                    .duplicates
+                    .retain(|copy| copy.account.as_deref() != Some(account));
+            }
+        }
+        if theirs(self, self.selected) && self.mails[self.selected].duplicates.is_empty() {
+            self.reader_idle = true;
+            self.show_list(true, cx);
+        }
+        self.relist_here(Vec::new(), cx);
+        // Nothing left, and the others still to answer: loading, not an empty mailbox.
+        if self.mails.is_empty() && self.fetching() {
+            self.status = Status::Loading;
+        }
+    }
+
+    /// A combined row cleared as the copy of an account that goes becomes the next account's
+    /// copy cleared with it, so Undo brings that one back. False when no other was.
+    fn hand_over(&mut self, row: usize) -> bool {
+        let copies = self
+            .undo_key(row)
+            .and_then(|key| self.removed_duplicates.remove(&key));
+        let mut copies = copies.unwrap_or_default().into_iter();
+        let Some(next) = copies.next() else {
+            return false;
+        };
+        let rest: Vec<_> = copies.collect();
+        self.mails[row] = next.mail;
+        self.mails[row].duplicates = rest.iter().map(|copy| copy.mail.clone()).collect();
+        if let Some(key) = self.undo_key(row) {
+            self.removed_by.insert(key.clone(), next.change);
+            self.removed_duplicates.insert(key, rest);
+        }
+        true
+    }
+
+    /// Takes out the rows of other accounts signed out or turned off since they were asked
+    /// for or kept (an account's own Snoozed lists every account's): nothing brings one back.
+    /// A message to send later stays while its account is off: it waits until it is on.
+    pub(super) fn leave_out_gone(&self, mails: &mut Vec<Mail>) {
+        mails.retain(|mail| {
+            let later = mail.id.as_deref().is_some_and(scheduled_row);
+            let here = |of| self.is_on(of) || (later && self.keeps(of));
+            mail.account.as_deref().is_none_or(here)
+        });
+    }
+
+    /// Whether `account` is here and turned on.
+    pub(super) fn is_on(&self, account: &str) -> bool {
+        self.settings.on_accounts().any(|on| on.id == account)
     }
 
     /// Whether some of `account`'s mail is listed on screen, in a combined row too.
@@ -1827,6 +1932,8 @@ impl Nimbra {
     /// the next listing: on screen if one of those is, and kept (`pending`) for when one is
     /// opened, from memory or the store.
     pub(super) fn arrived(&mut self, account: &str, rows: Vec<Mail>, cx: &mut Context<Self>) {
+        // What did not arrive may be waiting in the Screener.
+        self.read_screeners(cx);
         let mut rows = rows;
         // A reply to a snoozed thread brought it back: its snooze is over now, whatever is
         // on screen, so it does not come back again at its time.
@@ -2023,7 +2130,16 @@ impl Nimbra {
                 counted(counts);
             }
         }
-        if !messages {
+        let held = self
+            .screeners
+            .get(account)
+            .is_some_and(|gate| gate.holds_row(&mail));
+        if held {
+            // Snoozed from the Screener, its sender still not answered: it waits there again.
+            self.screened_changes
+                .remove(&(account.to_string(), item.thread_id.clone()));
+            self.check_screener(cx);
+        } else if !messages {
             self.arrived(account, vec![mail], cx);
         }
     }
@@ -2333,8 +2449,8 @@ impl Nimbra {
 
     /// The accounts that are not shown: their change feeds are read on the same schedule
     /// as the shown one's, and as soon as a server says something changed (`listen_away`),
-    /// for notifications, unread counts and All inboxes; and the snoozes and scheduled
-    /// sends kept in their stores are carried out when due.
+    /// for notifications, unread counts and All inboxes; and the snoozes kept in their
+    /// stores are woken when due.
     pub(super) fn watch_other_accounts(&mut self, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_secs(30);
         cx.spawn(async move |this, cx| {
@@ -2357,7 +2473,8 @@ impl Nimbra {
                         let every =
                             nimbra_core::watching::check_interval(this.settings.check_every);
                         // Sooner while changes wait there for a connection.
-                        let waiting = !this.away_waiting.is_empty();
+                        let mail = |job: &Arc<Job>| job.account != this.account_id;
+                        let waiting = !this.away_waiting.is_empty() || this.queue.iter().any(mail);
                         if waiting {
                             crate::outbox::RETRY_EVERY
                         } else {
@@ -2416,10 +2533,9 @@ impl Nimbra {
                     let task = Self::start_check(&this, cx, id.clone(), client, told.clone());
                     active.insert(id, task);
                 }
-                // What the other accounts' stores sent meanwhile leaves Scheduled: read each
-                // time, without waiting on the checks still out.
-                this.update(cx, |this, cx| this.read_scheduled_away(cx))
-                    .ok();
+                // The send-later lists, without waiting on the checks: one read as its store
+                // opened may lack what `hand_over` gave it meanwhile.
+                this.update(cx, |this, cx| this.reread_scheduled(cx)).ok();
             }
         })
         .detach();
@@ -2465,7 +2581,7 @@ impl Nimbra {
                 .get(&id)
                 .is_some_and(|now| Arc::ptr_eq(now, &client));
             (still_away && this.cooling_left(&id).is_none()).then(|| {
-                // A store can hold scheduled mail for another account.
+                // A store can hold another account's snoozes.
                 let mut connected = this.others.clone();
                 if let Some(client) = &this.connection {
                     connected.insert(this.account_id.clone(), client.clone());
@@ -2513,7 +2629,7 @@ impl Nimbra {
         let current = client.clone();
         let executor = cx.background_executor().clone();
         let checked = within(&executor, move || {
-            let swept = from.is_none();
+            let mut swept = from.is_none();
             let (at, fresh, filed, changed) = match from {
                 None => (client.profile()?.1, Vec::new(), Vec::new(), false),
                 Some(from) => match client.history(&from) {
@@ -2528,6 +2644,8 @@ impl Nimbra {
                         !changes.threads.is_empty(),
                     ),
                     Err(error) if error.is::<mail::HistoryExpired>() => {
+                        // What came meanwhile is not told: looked for, as at launch.
+                        swept = true;
                         (client.profile()?.1, Vec::new(), Vec::new(), true)
                     }
                     Err(error) => return Err(error),
@@ -2544,9 +2662,10 @@ impl Nimbra {
             });
             let ids = listing::count_ids(labels.iter().map(|l| l.id.as_str()));
             let counts = catch_up_other(&*client, db.as_deref(), &ids, changed);
-            // Blocked senders: moved away, and no notification.
+            // Blocked senders: moved away, and no notification. Then the filters.
             if swept && let Some(store) = &store {
                 crate::blocking::sweep(&*client, store);
+                nimbra_core::filters::sweep(&*client, store);
             }
             let news = news_of(
                 &*client,
@@ -2569,30 +2688,28 @@ impl Nimbra {
                 let faces = faces_by_thread(&news, pictures.as_ref());
                 (news, faces)
             });
-            // Snoozes and scheduled sends kept with this account, and how
-            // many of those may have gone without the server saying so.
-            let mut unsure = 0;
-            let mut scheduled_changed = false;
-            let woken = store.as_ref().map_or_else(Vec::new, |store| {
-                nimbra_core::snooze::carry_out_due_with_report(
-                    &account,
-                    store,
-                    &connected,
-                    || writes.begin(),
-                    |report| {
-                        scheduled_changed = true;
-                        if report == scheduled::SendReport::Unknown {
-                            unsure += 1;
-                        }
-                    },
-                )
-            });
-            let woken = (woken, unsure, scheduled_changed);
+            // Snoozes kept with this account. `send_due` sends its scheduled mail: it knows
+            // what is being edited.
+            let mut woken = Vec::new();
+            if let Some(store) = &store {
+                use nimbra_core::snooze;
+                for item in snooze::due(&snooze::list(store), chrono::Utc::now().timestamp_millis())
+                {
+                    let whose = item.mail.account.as_ref().unwrap_or(&account);
+                    let Some(client) = connected.get(whose) else {
+                        continue; // not connected: later
+                    };
+                    let _working = writes.begin();
+                    if matches!(snooze::wake_kept(store, &**client, &item), Ok(true)) {
+                        woken.push(item);
+                    }
+                }
+            }
             anyhow::Ok((at, alerts, changed, unread, woken, rows, counts))
         })
         .await;
-        // What its store did (snoozes woken, scheduled mail sent) is done whatever its
-        // connection is by now; only the feed's answer belongs to the one that asked.
+        // What its store did (snoozes woken) is done whatever its connection is by now;
+        // only the feed's answer belongs to the one that asked.
         let (checked, kept) = match checked {
             Ok((at, alerts, changed, unread, kept, rows, counts)) => {
                 (Ok((at, alerts, changed, unread, rows, counts)), Some(kept))
@@ -2638,19 +2755,12 @@ impl Nimbra {
                 }
             }
             // Still signed in, whichever connection it has now.
-            if let Some((woken, unsure, scheduled_changed)) = kept
+            if let Some(woken) = kept
                 && this.keeps(&id)
             {
-                if scheduled_changed {
-                    this.read_scheduled_away(cx);
-                }
                 if !woken.is_empty() {
                     // Its store's list changed: the chips and Snoozed follow it.
                     this.reread_snoozed_of(id.clone(), cx);
-                }
-                // Never sent again by itself: in Drafts, off the schedule.
-                if unsure > 0 {
-                    this.tell_failure(t!("scheduling-maybe-sent", n = unsure));
                 }
                 // In its inbox (and All inboxes) now, not at the next check, and
                 // counted: the unread number above was read before it woke.
@@ -2738,6 +2848,11 @@ impl Nimbra {
         // Scheduled is listed from this Mac's lists: nothing to fetch.
         if self.in_scheduled() {
             self.show_scheduled(cx);
+            return;
+        }
+        // So is the Screener.
+        if self.in_screener() {
+            self.show_screener(cx);
             return;
         }
         if self.mailbox.base() == View::Search && self.search_kept_only(cx) {
@@ -2833,6 +2948,9 @@ impl Nimbra {
                     );
                 }
                 if let Some(store) = &store {
+                    if inbox_like(view) {
+                        nimbra_core::screener::judge(&*client, store, &page.threads);
+                    }
                     crate::blocking::Screen::load(store).drop_threads(view, &mut page.threads);
                 }
                 // Rows are made here: each takes the local time and its formatting.
@@ -2865,6 +2983,8 @@ impl Nimbra {
                 match result {
                     Ok((email, history_id, threads, labels, counts, next_page)) => {
                         this.check_failures = 0;
+                        this.check_passed();
+                        this.answered(&this.account_id.clone());
                         this.checked.insert(this.record_for(view), asked);
                         this.paged.insert(view);
                         // Unless something was cleared while it was on its way.
@@ -3188,7 +3308,7 @@ impl Nimbra {
                                 }
                             }
                         }
-                        screened(store.as_deref(), view, &mut part.0);
+                        screened_new(&*client, store.as_deref(), view, &mut part.0, true);
                         // The sidebar's counts of every account's mailboxes, while here.
                         let counts = timed_step("counting the sidebar", || {
                             kept::counts_of(&*client, kept_mail.as_deref(), &ids)
@@ -3230,15 +3350,10 @@ impl Nimbra {
             loop {
                 for (_, id, result) in &answers {
                     if let (Err(error), Some((_, kind))) = (result, kept_here.get(id)) {
-                        // Which kind and whether out of time only: the error's text may be
-                        // the server's.
+                        // Which kind and why only: the error's text may be the server's.
                         eprintln!(
                             "nimbra: a {kind:?} account could not be checked ({})",
-                            if error.is::<crate::checking::TooSlow>() {
-                                "out of time"
-                            } else {
-                                "an error"
-                            }
+                            reached::why(error)
                         );
                     }
                 }
@@ -3289,8 +3404,13 @@ impl Nimbra {
         let mut fresh = HashSet::new();
         let mut counted = Vec::new();
         let mut refilled = Vec::new();
+        listing.saved.retain(|id, _| self.is_on(id));
         for (id, mut result) in results {
             listing.answered += 1;
+            // Signed out or turned off since it was asked.
+            if !self.is_on(&id) {
+                continue;
+            }
             answering.insert(id.clone());
             if let Ok(((rows, next, _), ..)) = &mut result
                 && self.mailbox == view
@@ -3303,10 +3423,12 @@ impl Nimbra {
             if let Ok((_, _, true)) = &result {
                 refilled.push(id.clone());
             }
-            if result.is_err() {
+            if let Err(error) = &result {
                 listing.unchecked.insert(id.clone());
+                self.unanswered(&id, error, cx);
             }
             if result.is_ok() {
+                self.answered(&id);
                 fresh.insert(id.clone());
                 self.every_reached
                     .entry(view)
@@ -3436,6 +3558,7 @@ impl Nimbra {
             }
             quiet = if listing.failed == 0 {
                 self.check_failures = 0;
+                self.check_passed();
                 false
             } else if busy {
                 self.check_failures += 1;
@@ -3533,9 +3656,18 @@ impl Nimbra {
         self.tend_fills(cx);
         // After the listing, which clears the notice.
         if quiet {
+            self.reached.asked = false;
             self.sync_owed = true;
         } else if done && listing.failed > 0 {
-            self.say_failure(t!("app-mailbox-not-checked", n = listing.failed));
+            // Asked for (a search always is, and never runs again by itself), it is said at
+            // once; else tried again, and said once an account has not answered for a while
+            // (`unanswered`).
+            if std::mem::take(&mut self.reached.asked) || search {
+                self.say_unreached(listing.unchecked.clone());
+            }
+            if !search {
+                self.check_again(cx);
+            }
         }
         // Count only; never addresses or subjects.
         eprintln!(
@@ -3545,7 +3677,7 @@ impl Nimbra {
             listing.answered,
             listing.asked.len()
         );
-        if done && !quiet {
+        if done && !quiet && listing.failed == 0 {
             self.keep_up(cx);
         }
         !done
@@ -3841,7 +3973,12 @@ impl Nimbra {
                     .iter()
                     .map(|&i| &self.mails[i])
                     .filter(|m| self.account_of(m) == account);
-                let value = crate::tally::listed(rows, total);
+                let mut value = crate::tally::listed(rows, total);
+                // Counts are kept as the server has them, with what waits in the Screener:
+                // it is taken off where they are shown.
+                if inbox_like(view) {
+                    value += self.screened_unread(&account, view.base());
+                }
                 (account, value)
             })
             .collect();
@@ -3995,7 +4132,10 @@ impl Nimbra {
         }
         self.read_beside(cx);
         let mail = &self.mails[self.selected];
-        let (false, Some(id)) = (mail.loaded, mail.id.clone()) else {
+        // A draft showing what its composer had (`composer::stands_in`), its save answered:
+        // read now, shown as it is until the server's copy takes its place.
+        let fresh = mail.loaded && !super::composer::stands_in(&mail.header);
+        let (false, Some(id)) = (fresh, mail.id.clone()) else {
             return;
         };
         let account = self.account_of(mail).to_string();
@@ -4080,7 +4220,14 @@ impl Nimbra {
         let Some(at) = visible.iter().position(|row| *row == self.selected) else {
             return;
         };
-        let open = crate::data::has_draft(&self.mails[self.selected]).then_some(at);
+        // Not one whose reader shows its draft as just written (`held_open`): what is kept
+        // of it is older.
+        let open = (crate::data::has_draft(&self.mails[self.selected])
+            && !self.held.as_ref().is_some_and(|held| {
+                super::composer::stands_in(&held.header)
+                    && self.thread_key(held) == self.thread_key(&self.mails[self.selected])
+            }))
+        .then_some(at);
         let beside: Vec<_> = [open, at.checked_sub(1), at.checked_add(1)]
             .into_iter()
             .flatten()
@@ -4111,7 +4258,9 @@ impl Nimbra {
                     return;
                 }
                 for (account, kept) in read {
+                    let id = kept.id.clone().unwrap_or_default();
                     this.take_kept(&account, *kept);
+                    this.hide_discarded(&(id, account), cx);
                 }
                 cx.notify();
             })
@@ -4204,6 +4353,7 @@ impl Nimbra {
                             .unwrap_or_default();
                         let at = this.take_kept(&account, *row);
                         this.refill_if_on_its_way(&account, &id, cx);
+                        this.hide_discarded(&key, cx);
                         if let Some(at) = at {
                             this.open_again(at, &open);
                             this.open_found(at);
@@ -4218,11 +4368,17 @@ impl Nimbra {
                 match result {
                     Ok(mut messages) => {
                         this.leave_out_own_drafts(&mut messages);
+                        this.leave_out_discarded(&key, &mut messages);
                         this.add_on_its_way(&account, &id, &mut messages);
                         // The inbox may have been reloaded meanwhile, so look the thread up again.
                         if let Some(row) = this.row_of(&id, &account) {
                             let open = this.open_messages(row);
+                            // The server's copy of a draft standing in, in its place.
+                            let before = (row == this.selected)
+                                .then(|| this.standing_in_key())
+                                .flatten();
                             this.mails[row].fill(messages);
+                            this.stood_in_now(before);
                             this.open_found(row);
                             this.keep_loaded(&account, &this.mails[row]);
                             this.open_again(row, &open);
@@ -4268,6 +4424,10 @@ impl Nimbra {
         removed: bool,
         cx: &mut Context<Self>,
     ) {
+        // The server knows nothing of a new draft that is kept on this computer.
+        if self.sync_local(index, change, cx) {
+            return;
+        }
         // Trashing a row made up for a new draft deletes that draft (`trash_made_up`).
         if change == mail::Change::Trash
             && let Some(id) = self.mails.get(index).and_then(|m| m.id.clone())
@@ -4289,11 +4449,15 @@ impl Nimbra {
         let key = (id.clone(), self.account_of(&self.mails[index]).to_string());
         if change == mail::Change::Untrash && self.discarding.remove(&key) {
             self.pending.forget(View::Drafts, &key.1, &id);
+            let row = self.mails[index].clone();
+            self.untrash_local(&key.0, &key.1, Some(&row), cx);
             return;
         }
         if change == mail::Change::Trash && removed && self.mailbox.base() == View::Drafts {
             self.pending.remove(View::Drafts, &key.1, &id);
             self.discarding.insert(key.clone());
+            self.discarded.remove(&key);
+            self.trash_local(&key.0, &key.1);
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(UNDO_DELAY).await;
                 this.update(cx, |this, cx| this.discard_listed(client, key, cx))
@@ -4321,7 +4485,7 @@ impl Nimbra {
     }
 
     /// Deletes the draft behind a row deleted in Drafts (`sync`), unless Undo took it back.
-    fn discard_listed(
+    pub(super) fn discard_listed(
         &mut self,
         client: Arc<mail::Client>,
         key: ThreadKey,
@@ -4330,7 +4494,13 @@ impl Nimbra {
         if !self.discarding.remove(&key) {
             return;
         }
-        let (thread, account) = key;
+        // Kept on this computer: that copy goes, once the server's is gone if it has one.
+        let local = self.trashed_local(&key.0, &key.1);
+        // Saved here: deleted by its id, which a save keeps, as its thread may have just
+        // changed and not be found yet (`prefetch_draft`).
+        let by_id = self.saved_drafts.get(&key).cloned();
+        let by_id = by_id.or_else(|| local.as_ref().and_then(|draft| draft.job.mail().0));
+        let (thread, account) = key.clone();
         let working = self.writes.begin();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -4339,14 +4509,31 @@ impl Nimbra {
                     let thread = thread.clone();
                     async move {
                         let _working = working;
+                        if let Some(id) = by_id {
+                            match client.delete_draft(&id) {
+                                // Gone since (sent, say): the draft its thread has now.
+                                Err(error) if mail::is_gone(&error) => {}
+                                deleted => return anyhow::Ok((id, deleted)),
+                            }
+                        }
                         // A row of one message (conversations off) names its thread.
-                        client
-                            .draft_for_thread(mail::thread_of_row(&thread))
-                            .and_then(|draft| client.delete_draft(&draft.id))
+                        let draft = client.draft_for_thread(mail::thread_of_row(&thread))?;
+                        let deleted = client.delete_draft(&draft.id);
+                        anyhow::Ok((draft.id, deleted))
                     }
                 })
                 .await;
             this.update(cx, |this, cx| {
+                // Off the schedule too, whatever the server said: IMAP keeps the text read
+                // above in memory, and would send it at its time.
+                let result = result.and_then(|(draft, deleted)| {
+                    this.draft_used(&account, &draft, cx);
+                    // Another draft in the same conversation is not looked for by its id.
+                    if deleted.is_ok() && this.saved_drafts.get(&key) == Some(&draft) {
+                        this.saved_drafts.remove(&key);
+                    }
+                    deleted
+                });
                 this.tally.touch(&account);
                 this.recount_drafts_soon(&account, cx);
                 if let Err(error) = result
@@ -4359,7 +4546,13 @@ impl Nimbra {
                         "app-mailbox-draft-not-deleted",
                         error = error_text(&error)
                     ));
+                    if let Some(draft) = local {
+                        this.keep_trashed(draft);
+                    }
+                    this.keep_discarded(&key, cx);
                     cx.notify();
+                } else if let Some(draft) = local {
+                    draft.job.forget();
                 }
             })
             .ok();
@@ -4396,6 +4589,8 @@ impl Nimbra {
             MarkUnread => now.unread = true,
             _ => {}
         }
+        // Back in the Screener, it is not in the inbox's lists.
+        let waits = self.waits(account, &thread);
         // Kept in `pending` for a while: without its text when the store can give it back.
         if self.store_has(account, &now) {
             without_text(&mut now.row);
@@ -4413,11 +4608,11 @@ impl Nimbra {
         } else {
             into
         };
-        for &view in into {
+        for &view in into.iter().filter(|view| !waits || **view != View::Inbox) {
             pending.add(view, account, &now);
         }
         // Back in the inbox: in its category too, when its labels already say which.
-        if into.contains(&View::Inbox) {
+        if into.contains(&View::Inbox) && !waits {
             let mut labels = now.labels.clone();
             labels.push("INBOX".into());
             for split in SPLIT_TABS {
@@ -4734,6 +4929,7 @@ impl Nimbra {
                     .map(|(made, _)| made.clone())
                     .collect();
                 let write_down = Going::writer(&store, &going);
+                let no_network = this.update(cx, |this, _| this.no_network).unwrap_or(false);
                 let mut results = cx
                     .background_executor()
                     .spawn(async move {
@@ -4757,7 +4953,11 @@ impl Nimbra {
                         if !sent.is_empty() {
                             write_down();
                             let sent_steps: Vec<_> = sent.iter().map(|(_, s)| s.clone()).collect();
-                            let sent_results = leaving::Step::run_all(&sent_steps, &*client);
+                            let sent_results = if no_network {
+                                leaving::Step::end_all(&sent_steps, || mail::Offline.into())
+                            } else {
+                                leaving::Step::run_all(&sent_steps, &*client)
+                            };
                             for ((index, _), result) in sent.iter().zip(sent_results) {
                                 results[*index] = Some(result);
                             }
@@ -4794,18 +4994,25 @@ impl Nimbra {
 
     /// Puts changes that could not go out in their account's offline queue, to be made once
     /// the connection is back. Whether it has a queue to keep them in.
-    fn keep_for_later(
+    pub(super) fn keep_for_later(
         &mut self,
         account: &str,
         changes: Vec<(String, outbox::Action)>,
+        error: Option<&anyhow::Error>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(error) = error {
+            self.heard_why(account, error);
+        }
         if account == self.account_id {
             self.outbox.changes.extend(changes);
             self.save_outbox();
             self.went_offline(cx);
         } else if self.queue_away(account, changes, cx) {
-            self.notice = Some(t!("app-mailbox-account-offline"));
+            self.notice = Some(match self.unreached.get(account) {
+                Some(Unreached::Slow(_)) => t!("sidebar-waiting-detail"),
+                _ => t!("app-mailbox-account-offline"),
+            });
             cx.notify();
         } else {
             return false;
@@ -4827,12 +5034,14 @@ impl Nimbra {
     ) -> Option<Going> {
         let made: Vec<_> = ids.iter().map(|id| (id.clone(), action.clone())).collect();
         let waits = if account == self.account_id {
-            let queued = |(id, _): &(String, outbox::Action)| ids.contains(id);
+            // Emptying Trash waits for every change: one may be restoring what is in it.
+            let empties = matches!(action, outbox::Action::Empty(_));
+            let queued = |(id, _): &(String, outbox::Action)| empties || ids.contains(id);
             self.outbox.changes.iter().any(queued)
         } else {
             self.away_waiting.contains(account)
         };
-        if waits && self.keep_for_later(account, made.clone(), cx) {
+        if waits && self.keep_for_later(account, made.clone(), None, cx) {
             return None;
         }
         Some(Going {
@@ -4851,7 +5060,7 @@ impl Nimbra {
         cx: &mut Context<Self>,
     ) -> bool {
         let offline = error.is_some_and(|error| error.is::<mail::Offline>());
-        let kept = offline && self.keep_for_later(&going.account, going.made.clone(), cx);
+        let kept = offline && self.keep_for_later(&going.account, going.made.clone(), error, cx);
         if let Some(store) = &going.store {
             outbox::settled(store, going.made);
         }
@@ -4908,7 +5117,7 @@ impl Nimbra {
         let kept = if waiting.is_empty() {
             shown || self.other_stores.contains_key(&account)
         } else {
-            self.keep_for_later(&account, waiting, cx)
+            self.keep_for_later(&account, waiting, result.as_ref().err(), cx)
         };
         // A move's label, before its action may go (`queue::Jobs::prune`).
         let move_label = job
@@ -5177,6 +5386,14 @@ impl Nimbra {
             }
             return;
         }
+        if let Some(token) = self.more().cloned()
+            && kept::as_kept_search(&token).is_some()
+        {
+            if !self.load_more_kept_search(token, cx) {
+                self.more_failed.insert(self.mailbox);
+            }
+            return;
+        }
         // With threads cleared from the list, what follows moved up, and a page token from
         // before could start past it: ask from the top, once the clearing is through, for
         // as many as are listed and a page. Rows already read cost nothing.
@@ -5219,6 +5436,9 @@ impl Nimbra {
                     list_page(&*client, view, label_id.as_deref(), count, page, messages)
                 })?;
                 if let Some(store) = &store {
+                    if inbox_like(view) {
+                        nimbra_core::screener::judge(&*client, store, &threads);
+                    }
                     crate::blocking::Screen::load(store).drop_threads(view, &mut threads);
                 }
                 anyhow::Ok((threads, next))
@@ -5303,19 +5523,19 @@ impl Nimbra {
         if !self.is_demo() {
             self.counted = None;
             self.relisted.clear();
-            self.refresh_labels(true, cx);
+            self.relist_labels(cx);
             self.refresh(cx);
             // One that was running quietly is what was asked for now.
             self.checks.show();
+            self.reached.asked = self.fetching();
             if self.mailbox.base() == View::Sent {
                 self.file_sent_copies(self.mailbox, cx);
             }
             return;
         }
         self.done.fill(false);
-        self.history.clear();
+        self.forget_undo();
         self.picked.clear();
-        self.history_groups.clear();
         self.back.clear();
         self.forward.clear();
         self.selected = 0;
@@ -5563,7 +5783,7 @@ fn more_of_account(
         && nimbra_core::mailstore::stored_name(view, label_id).is_some()
     {
         let mut page = kept::page_of(client, db, view, label_id, cursor, count, messages)?;
-        screened(store, view, &mut page.rows);
+        screened_new(client, store, view, &mut page.rows, from.is_none());
         let refills = kept::refills(&page, messages);
         let rows = page
             .rows
@@ -6234,7 +6454,10 @@ pub(super) fn catch_up_other(
     if changed && let Some(db) = db {
         match nimbra_core::mailstore::sync(client, db, ids) {
             Ok(synced) => counts = synced.counts.map(|c| kept::drafts_listed(Some(db), c)),
-            Err(_) => eprintln!("nimbra: could not bring an account's kept mail up to date"),
+            Err(error) => eprintln!(
+                "nimbra: could not bring an account's kept mail up to date ({})",
+                reached::why(&error)
+            ),
         }
     }
     if counts.is_none() && !ids.is_empty() && (changed || listing::counts_due(client, ids)) {
@@ -6452,6 +6675,26 @@ pub(super) fn screened<T: listing::Listed>(
     {
         crate::blocking::Screen::load(store).drop_rows(view, rows);
     }
+}
+
+/// `screened`, for a page the server just brought up to date: senders the account's Screener
+/// has not seen yet are looked up first. `first`: it is the first page, where mail that
+/// waits should be too. Blocking (network, while the Screener is on).
+pub(super) fn screened_new<T: listing::Listed>(
+    client: &mail::Client,
+    store: Option<&crate::store::Store>,
+    view: View,
+    rows: &mut Vec<T>,
+    first: bool,
+) {
+    if let Some(store) = store.filter(|_| inbox_like(view)) {
+        if first {
+            nimbra_core::screener::judge_first_rows(client, store, view, rows);
+        } else {
+            nimbra_core::screener::judge_rows(client, store, view, rows);
+        }
+    }
+    screened(store, view, rows);
 }
 
 /// Whether the next page is due, with `left` points of list below its view and a view
@@ -7048,9 +7291,12 @@ fn batches(gathered: Vec<Gathered>) -> Vec<Vec<Gathered>> {
 /// Work that other work waits for (`gather_after`): over when its sender is used or dropped.
 pub(super) type Over = futures::future::Shared<futures::channel::oneshot::Receiver<()>>;
 
+/// What ends it, once it is dropped or sent.
+pub(super) type Ends = futures::channel::oneshot::Sender<()>;
+
 /// A new piece of such work: the sender that ends it, and what waits for it. Dropping the
 /// sender at once makes work that is already over.
-pub(super) fn over() -> (futures::channel::oneshot::Sender<()>, Over) {
+pub(super) fn over() -> (Ends, Over) {
     let (end, over) = futures::channel::oneshot::channel();
     (end, futures::FutureExt::shared(over))
 }
@@ -7420,6 +7666,7 @@ pub(super) fn rows_print(record: &str, rows: &[listing::Row]) -> RowsPrint {
             timestamp_ms,
             newest_ms,
             received_ms,
+            arrived_ms,
             header,
             labels,
             account,
@@ -7436,7 +7683,7 @@ pub(super) fn rows_print(record: &str, rows: &[listing::Row]) -> RowsPrint {
         (id, message, latest_message_id, subject).hash(&mut hasher);
         (snippet, sender, sender_address, brand_domain).hash(&mut hasher);
         (authenticity, timestamp_ms, unread, starred).hash(&mut hasher);
-        (newest_ms, received_ms).hash(&mut hasher);
+        (newest_ms, received_ms, arrived_ms).hash(&mut hasher);
         (labels, message_labels, thread, message_count).hash(&mut hasher);
         (has_attachments, has_invite, participants).hash(&mut hasher);
         (account, listed_in, loaded, reply_all).hash(&mut hasher);

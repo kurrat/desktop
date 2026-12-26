@@ -21,8 +21,8 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-        [one] { $accounts } hat kein Tag „{ $tag }“
-       *[other] { $accounts } haben kein Tag „{ $tag }“
+        [one] { $accounts } hat kein Label „{ $tag }“
+       *[other] { $accounts } haben kein Label „{ $tag }“
     }
 quick-not-connected =
     { $count ->
@@ -57,8 +57,8 @@ quick-key-used = { $key } nutzt jetzt { $names }. Beim Speichern wird die Taste 
 quick-steps = Schritte
 quick-step-read = Gelesen oder ungelesen
 quick-step-star = Stern
-quick-step-add-tags = Tags hinzufügen
-quick-step-remove-tags = Tags entfernen
+quick-step-add-tags = Labels hinzufügen
+quick-step-remove-tags = Labels entfernen
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = Erinnern
 quick-no-reminder = Keine Erinnerung
@@ -70,9 +70,9 @@ quick-mark-read = Als gelesen markieren
 quick-mark-unread = Als ungelesen markieren
 quick-star-on = Stern setzen
 quick-star-off = Stern entfernen
-quick-choose-tag = Tag wählen…
-quick-no-tags = Noch keine Tags
-quick-all-tags = Keine weiteren Tags
+quick-choose-tag = Label wählen…
+quick-no-tags = Noch keine Labels
+quick-all-tags = Keine weiteren Labels
 quick-tag-off = „{ $tag }“ aus der Liste nehmen
 quick-then-stay = Liegen lassen
 quick-then-archive = Archivieren

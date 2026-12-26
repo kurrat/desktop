@@ -19,7 +19,7 @@ quick-no-folder =
     }
 quick-no-tag =
     { $count ->
-       *[other] { $accounts }にタグ「{ $tag }」がありません
+       *[other] { $accounts }にラベル「{ $tag }」がありません
     }
 quick-not-connected =
     { $count ->
@@ -59,8 +59,8 @@ quick-key-used = { $key }は現在{ $names }で使われています。保存す
 quick-steps = ステップ
 quick-step-read = 既読または未読
 quick-step-star = スター
-quick-step-add-tags = タグを追加
-quick-step-remove-tags = タグを外す
+quick-step-add-tags = ラベルを追加
+quick-step-remove-tags = ラベルを外す
 # Snoozing it: a choice of the snooze menu's times; the first is none.
 quick-step-remind = リマインド
 quick-no-reminder = リマインドなし
@@ -75,9 +75,9 @@ quick-mark-read = 既読にする
 quick-mark-unread = 未読にする
 quick-star-on = スターを付ける
 quick-star-off = スターを外す
-quick-choose-tag = タグを選択…
-quick-no-tags = タグはまだありません
-quick-all-tags = ほかのタグはありません
+quick-choose-tag = ラベルを選択…
+quick-no-tags = ラベルはまだありません
+quick-all-tags = ほかのラベルはありません
 # The ✕ on a tag in the list.
 quick-tag-off = 「{ $tag }」をリストから外す
 quick-then-stay = そのまま残す
