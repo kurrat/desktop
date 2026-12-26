@@ -7,6 +7,7 @@
 - **Decide who can reach your inbox with Gatekeeper.** Turn it on for an account in Settings › Privacy & Security, and the first mail from someone you don't know waits for your answer instead of landing in the inbox and notifying you. New senders shows them at the top of the inbox: Accept lets them in from then on, Block blocks them, and Z takes either back. It is off by default, and nothing is moved on the server. Thanks, [corentinclichy](https://github.com/corentinclichy).
 - **Filters sort new mail as it arrives.** In Settings › Filters, say what mail to match and what to do with it: skip the inbox, mark it read, star it, label it, move it to a folder or to Trash. Filter messages like this, in a message's ⋯ menu, and Create filter, in a search, start one for you. Backing up your settings keeps your filters, and importing adds them to the ones you have. An assistant can ask to add or delete a filter, and Nimbra does it only with your yes. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **Templates for messages you write often.** The Templates button beside Attach files saves a message, with its formatting and pictures, and starts others from it. Rename or delete them in Settings › Composing. Backing up your settings keeps your templates, and importing adds them to the ones you have. Thanks, [kwinchester531](https://github.com/kwinchester531).
+- **Start a new message from Nimbra's icon on Linux.** Right-click the icon in the dock or the app grid and choose New Message.
 
 ### Changed
 
