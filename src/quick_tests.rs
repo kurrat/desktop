@@ -231,6 +231,50 @@ fn a_conversation_moved_where_it_was_already_keeps_that_label_when_undone() {
     assert_eq!(there(&servers[0], "both"), ["INBOX", "github"]);
 }
 
+/// A reply to a conversation filed before: the folder is on it already, but the reply is in
+/// the inbox alone. Without the folder asked for again it would go to Archive.
+#[test]
+fn one_filed_in_part_goes_into_the_folder_before_it_leaves_the_inbox() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let now = chrono::Utc::now().timestamp_millis();
+    servers[0].add(Fake::thread("both", &["INBOX", "github"], now));
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    run(&nimbra, &["both", "w1"], &to_github(), cx);
+    for id in ["both", "w1"] {
+        let asked: Vec<String> = (servers[0].asked().into_iter())
+            .filter(|(of, _)| of == id)
+            .map(|(_, what)| what)
+            .collect();
+        assert_eq!(asked, ["relabel +[\"github\"] -[]", "Archive"], "{id}");
+    }
+    assert_eq!(there(&servers[0], "both"), ["github"]);
+}
+
+/// Refused, it is as it was: still in the folder with what was filed before.
+#[test]
+fn one_filed_in_part_keeps_the_folder_when_it_is_refused() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let now = chrono::Utc::now().timestamp_millis();
+    servers[0].add(Fake::thread("both", &["INBOX", "github"], now));
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    // The server does not know it any more, so it refuses the folder.
+    servers[0]
+        .threads
+        .lock()
+        .unwrap()
+        .retain(|t| t.id != "both");
+    run(&nimbra, &["both"], &to_github(), cx);
+    let asked = servers[0].asked();
+    assert!(asked.iter().all(|(_, what)| what != "Archive"), "{asked:?}");
+    let (labels, listed) = here(&nimbra, "both", cx);
+    assert!(listed, "back in the list");
+    assert_eq!(labels, ["INBOX", "github"]);
+}
+
 #[test]
 fn each_account_goes_by_its_own_folders_and_what_is_left_is_said() {
     let mut app = gpui::TestAppContext::single();
