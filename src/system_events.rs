@@ -744,6 +744,10 @@ impl Nimbra {
             cx.notify();
             return;
         };
+        // New Message, in the menu of the app's icon (Linux): the one being written is it.
+        if self.compose.is_some() && mail == crate::mailto::Mailto::default() {
+            return;
+        }
         // Never into a message that is being written: it would gain the link's recipients.
         if self.compose.is_some() || self.palette {
             self.notice = Some(t!("system-mailto-busy"));
@@ -1830,6 +1834,30 @@ mod window_tests {
         write_new(cx, "ana@example.com", "Plans", "Tomorrow");
         event(&nimbra, cx, mailto("mailto:mira@example.com?subject=Lunch"));
         assert_eq!(notice(&nimbra, cx), Some(t!("system-mailto-busy")));
+        cx.simulate_keystrokes("secondary-enter");
+        let undo = undo_time(&nimbra, cx);
+        wait(cx, undo);
+        let plans = (
+            "ana@example.com".to_string(),
+            "Plans".to_string(),
+            "Tomorrow".to_string(),
+        );
+        assert_eq!(sent(&fake), [plans]);
+    }
+
+    #[test]
+    fn new_message_from_the_apps_icon_opens_one_or_leaves_the_one_being_written() {
+        let fake = Fake::new("me@example.com");
+        let mut app = gpui::TestAppContext::single();
+        let (_one, nimbra, cx) = signed_in(&mut app, fake.clone());
+        // What the launcher's action starts Nimbra with (linux/com.riangle.nimbra.desktop).
+        event(&nimbra, cx, from_app("mailto:"));
+        assert!(nimbra.read_with(cx, |nimbra, _| nimbra.compose.is_some()));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        write_new(cx, "ana@example.com", "Plans", "Tomorrow");
+        event(&nimbra, cx, from_app("mailto:"));
+        assert_eq!(notice(&nimbra, cx), None, "it is no link to open again");
         cx.simulate_keystrokes("secondary-enter");
         let undo = undo_time(&nimbra, cx);
         wait(cx, undo);

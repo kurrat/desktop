@@ -555,7 +555,8 @@ What the packages install comes from `linux/`:
 - `com.riangle.nimbra.desktop`: the app's launcher. The id is the one the Mac bundle and
   Windows use, and the X11 window's class (`StartupWMClass`), so the dock matches the window
   to its icon. `Exec=nimbra %u` and `MimeType=x-scheme-handler/mailto;` let Nimbra be the
-  mail app for `mailto:` links.
+  mail app for `mailto:` links. Its **New Message** action, in the menu of the app's icon
+  (the dock, the app grid), starts Nimbra with a blank `mailto:` link.
 - `com.riangle.nimbra.metainfo.xml`: the AppStream entry software centers show. Add a
   `<release>` for each version. Check it with `appstreamcli validate --no-net`, and the
   desktop file with `desktop-file-validate`.
