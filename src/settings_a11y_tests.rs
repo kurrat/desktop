@@ -477,7 +477,16 @@ fn a_quick_action_is_read_and_changed_with_a_screen_reader() {
     show(settings, &mut scx, Tab::Shortcuts);
     let tree = A11yTree::of(&mut scx);
     tree.expect("Button", &t!("quick-new"));
-    tree.expect("Button", &t!("quick-delete"));
+    let delete = tree.expect("Button", &t!("quick-delete"));
+    press(&mut scx, &delete);
+    redraw(&mut scx);
+    A11yTree::of(&mut scx).expect(
+        "AlertDialog",
+        &t!("quick-delete-question", name = "File it"),
+    );
+    scx.simulate_keystrokes("escape");
+    redraw(&mut scx);
+    let tree = A11yTree::of(&mut scx);
     let edit = tree.expect("Button", &t!("quick-edit"));
     press(&mut scx, &edit);
     redraw(&mut scx);

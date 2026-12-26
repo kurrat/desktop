@@ -3236,10 +3236,21 @@ fn quick_actions_are_put_in_order_and_deleted_from_the_keyboard() {
     assert_eq!(names(), ["One", "Two"]);
     // Delete asks; Cancel keeps it.
     press(settings, cx, ("quick-delete", 0usize), "space");
-    press(settings, cx, "quick-delete-no", "space");
+    let asks = |cx: &mut VisualTestContext| {
+        settings
+            .read_with(cx, |s, _| s.quick_delete.is_some() && s.dialog_open())
+            .unwrap()
+    };
+    assert!(asks(cx));
+    keys(settings, cx, "escape");
+    assert!(!asks(cx));
     assert_eq!(names(), ["One", "Two"]);
-    press(settings, cx, ("quick-delete", 0usize), "space");
-    press(settings, cx, "quick-delete-yes", "space");
+    // The bin has the focus again: it asks once more, and Return deletes.
+    keys(settings, cx, "space");
+    release(settings, cx, "space");
+    assert!(asks(cx));
+    keys(settings, cx, "enter");
+    assert!(!asks(cx));
     assert_eq!(names(), ["Two"]);
     // Esc leaves the page as its back link does, nothing saved.
     press(settings, cx, ("quick-edit", 0usize), "space");
@@ -3249,6 +3260,76 @@ fn quick_actions_are_put_in_order_and_deleted_from_the_keyboard() {
             assert!(s.quick.is_none() && s.tab == Tab::Shortcuts)
         })
         .unwrap();
+}
+
+#[test]
+fn deleting_a_space_is_answered_from_the_keyboard() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, _, nimbra, cx) = rich_settings(&mut app);
+    let settings = open_settings(&nimbra, cx);
+    settings
+        .update(cx, |s, _, cx| s.show(Tab::Spaces, None, cx))
+        .unwrap();
+    cx.run_until_parked();
+    let spaces = |cx: &mut VisualTestContext| nimbra.read_with(cx, |n, _| n.settings.spaces.len());
+    assert_eq!(spaces(cx), 2);
+    press(settings, cx, ("space-delete", 0usize), "space");
+    assert!(settings.read_with(cx, |s, _| s.dialog_open()).unwrap());
+    // Esc closes the dialog, not Settings, and the button that asked has the focus again.
+    keys(settings, cx, "escape");
+    assert!(!settings.read_with(cx, |s, _| s.dialog_open()).unwrap());
+    assert_eq!(spaces(cx), 2);
+    keys(settings, cx, "space");
+    release(settings, cx, "space");
+    assert!(settings.read_with(cx, |s, _| s.dialog_open()).unwrap());
+    keys(settings, cx, "enter");
+    // Down to one, there are none any more (`delete_space`).
+    assert_eq!(spaces(cx), 0);
+}
+
+#[test]
+fn a_filter_is_deleted_once_its_question_is_answered() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &[server_with("me@work.example", "w1")]);
+    let account = nimbra.read_with(cx, |n, _| n.settings.accounts[0].id.clone());
+    let settings = open_settings(&nimbra, cx);
+    settings
+        .update(cx, |s, _, cx| s.show(Tab::Filters, None, cx))
+        .unwrap();
+    cx.run_until_parked();
+    let filter = |id: &str, query: &str| nimbra_core::filters::Filter {
+        id: id.into(),
+        query: query.into(),
+        archive: true,
+        ..Default::default()
+    };
+    settings
+        .update(cx, |s, _, cx| {
+            s.filters.list = Some(vec![settings_filters::AccountFilters {
+                id: account,
+                list: vec![filter("f1", "from:a@b.example"), filter("f2", "invoice")],
+            }]);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let left = |cx: &mut VisualTestContext| {
+        settings
+            .read_with(cx, |s, _| {
+                let lists = s.filters.list.as_ref().unwrap();
+                let ids: Vec<String> = lists[0].list.iter().map(|f| f.id.clone()).collect();
+                (s.dialog_open(), ids.join(" "))
+            })
+            .unwrap()
+    };
+    press(settings, cx, ("delete-filter", 1usize), "space");
+    assert_eq!(left(cx), (true, "f1 f2".into()));
+    keys(settings, cx, "escape");
+    assert_eq!(left(cx), (false, "f1 f2".into()));
+    keys(settings, cx, "space");
+    release(settings, cx, "space");
+    keys(settings, cx, "enter");
+    assert_eq!(left(cx), (false, "f2".into()));
 }
 
 #[test]

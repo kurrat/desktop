@@ -16,6 +16,15 @@ pub(super) struct AccountFilters {
     pub list: Vec<Filter>,
 }
 
+/// The filter a dialog asks about before deleting it, as its row says it.
+#[derive(Clone)]
+pub(super) struct Deleting {
+    account: String,
+    id: String,
+    title: String,
+    detail: String,
+}
+
 /// The filter being made or edited.
 pub(super) struct Edit {
     account: String,
@@ -40,7 +49,9 @@ pub(super) struct Edit {
 }
 
 pub(super) struct FiltersPane {
-    list: Option<Vec<AccountFilters>>,
+    /// The filter asking to be deleted, in a dialog.
+    pub(super) deleting: Option<Deleting>,
+    pub(super) list: Option<Vec<AccountFilters>>,
     reading: bool,
     edit: Option<Edit>,
     from: Entity<TextInput>,
@@ -83,6 +94,7 @@ impl FiltersPane {
             ));
         }
         FiltersPane {
+            deleting: None,
             list: None,
             reading: false,
             edit: None,
@@ -104,6 +116,7 @@ impl FiltersPane {
     /// Leaves the filter's page; whether one was open.
     pub(super) fn leave(&mut self) -> bool {
         self.note = None;
+        self.deleting = None;
         self.edit.take().is_some()
     }
 
@@ -546,6 +559,43 @@ impl SettingsWindow {
         .detach();
     }
 
+    /// The dialog asking whether to delete a filter: what it matches, then what it does.
+    pub(super) fn filter_delete_dialog(
+        &self,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Deleting { title, detail, .. } = self.filters.deleting.clone()?;
+        Some(self.question_dialog(
+            t,
+            Question {
+                id: "delete-filter-ask",
+                title: t!("quick-delete-question", name = title),
+                detail: Some(detail.into()),
+                confirm: t!("settings-filter-delete"),
+                on_cancel: Self::cancel_delete_filter,
+                on_confirm: Self::confirm_delete_filter,
+            },
+            cx,
+        ))
+    }
+
+    fn cancel_delete_filter(&mut self, cx: &mut Context<Self>) {
+        self.filters.deleting = None;
+        self.dialog_closed();
+        cx.notify();
+    }
+
+    fn confirm_delete_filter(&mut self, cx: &mut Context<Self>) {
+        if let Some(gone) = self.filters.deleting.take() {
+            self.delete_filter(gone.account, gone.id, cx);
+        }
+        // Its row is gone, with the button that asked.
+        self.dialog_return = Some(self.stops.handle("new-filter", cx));
+        self.dialog_closed();
+        cx.notify();
+    }
+
     fn delete_filter(&mut self, account: String, id: String, cx: &mut Context<Self>) {
         let n = self.owner.read(cx);
         let Some(store) = n.store_of(&account) else {
@@ -661,8 +711,14 @@ impl SettingsWindow {
                         does
                     };
                     let editing = (account.clone(), filter.clone());
-                    let deleting = (account.clone(), filter.id.clone());
                     let title = matches_line(&filter);
+                    let deleting = Deleting {
+                        account: account.clone(),
+                        id: filter.id.clone(),
+                        title: title.clone(),
+                        detail: detail.clone(),
+                    };
+                    let stop = ("delete-filter", i);
                     row(
                         t,
                         &title,
@@ -703,15 +759,17 @@ impl SettingsWindow {
                                     &t!("settings-filter-delete"),
                                     None,
                                 )
-                                .id(("delete-filter", i))
+                                .id(stop)
                                 .a11y_button(t!("settings-filter-delete"))
                                 .aria_description(title.clone())
-                                .stop(self.stops.get(("delete-filter", i), cx), t)
+                                .stop(self.stops.get(stop, cx), t)
                                 .press_soft()
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
-                                        let (account, id) = deleting.clone();
-                                        this.delete_filter(account, id, cx);
+                                        this.filters.deleting = Some(deleting.clone());
+                                        this.dialog_return = Some(this.stops.handle(stop, cx));
+                                        this.pending_focus = Some(this.dialog_focus.clone());
+                                        cx.notify();
                                     },
                                 )),
                             ),

@@ -279,6 +279,18 @@ enum JmapCheck {
     Failed,
 }
 
+/// What `SettingsWindow::question_dialog` asks.
+struct Question {
+    /// Its card's id; its buttons' come from it.
+    id: &'static str,
+    title: SharedString,
+    detail: Option<SharedString>,
+    /// The words on the button that does it.
+    confirm: SharedString,
+    on_cancel: fn(&mut SettingsWindow, &mut Context<SettingsWindow>),
+    on_confirm: fn(&mut SettingsWindow, &mut Context<SettingsWindow>),
+}
+
 pub(super) struct SettingsWindow {
     owner: Entity<Nimbra>,
     /// Settings › Accounts › Check for JMAP, by account id: asked only when the user
@@ -319,7 +331,7 @@ pub(super) struct SettingsWindow {
     always_bcc_for: Option<String>,
     /// Accounts › an account's page (its pencil): the account, by id.
     editing_account: Option<String>,
-    /// Spaces › a card's ×: the Space asking to be deleted, in a dialog.
+    /// Spaces › a card's bin: the Space asking to be deleted, in a dialog.
     confirm_space_delete: Option<String>,
     /// An account dragged over a Space's card in Settings › Spaces: that Space's id and the
     /// account's, where a slot opens for it (`settings_spaces.rs`).
@@ -1580,6 +1592,111 @@ impl SettingsWindow {
             .child(super::settings_keys::ring(focus, 9., t))
     }
 
+    /// A dialog over the window that asks before something goes: Cancel, and the button that
+    /// does it. Return does it, or Cancel with the focus there; Escape and a click outside
+    /// cancel.
+    fn question_dialog(&self, t: &Theme, question: Question, cx: &mut Context<Self>) -> AnyElement {
+        let Question {
+            id,
+            title,
+            detail,
+            confirm,
+            on_cancel,
+            on_confirm,
+        } = question;
+        let named = |part: &str| SharedString::from(format!("{part}-{id}"));
+        let danger = div()
+            .id(named("confirm"))
+            .a11y_button(confirm.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .px(dp(14.))
+            .py(dp(6.))
+            .rounded(dp(9.))
+            .bg(t.rose)
+            .text_color(gpui::white())
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.9))
+            .child(confirm)
+            .on_click(cx.listener(move |this, _, _, cx| on_confirm(this, cx)));
+        let cancel = button(t, ButtonKind::Secondary, &t!("settings-cancel"), None)
+            .id(named("cancel"))
+            .a11y_button(t!("settings-cancel"))
+            .map(|b| self.dialog_button(b, 0, t))
+            .press_soft()
+            .on_click(cx.listener(move |this, _, _, cx| on_cancel(this, cx)));
+        div()
+            .id(named("scrim"))
+            // It has the keyboard while it is up: the dialog a screen reader hears.
+            .role(Role::AlertDialog)
+            .aria_label(title.clone())
+            .when_some(detail.clone(), |d, detail| d.aria_description(detail))
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.scrim)
+            .occlude()
+            .track_focus(&self.dialog_focus)
+            .on_action(cx.listener(move |this, _: &Dismiss, _, cx| on_cancel(this, cx)))
+            .on_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "enter" if this.dialog_buttons[0].is_focused(window) => on_cancel(this, cx),
+                        "enter" => on_confirm(this, cx),
+                        _ => {}
+                    }
+                }),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _, _, cx| on_cancel(this, cx)),
+            )
+            .child(
+                div()
+                    .id(id)
+                    .w(dp(400.))
+                    .max_w(gpui::relative(0.9))
+                    .flex()
+                    .flex_col()
+                    .gap(dp(10.))
+                    .p(dp(24.))
+                    .rounded(dp(16.))
+                    .bg(t.raised)
+                    .border_1()
+                    .border_color(t.border_strong)
+                    .shadow(vec![shadow(
+                        c(0x000000, if t.dark { 0.6 } else { 0.2 }),
+                        24.,
+                        60.,
+                        -10.,
+                    )])
+                    .own_press()
+                    .child(
+                        div()
+                            .text_size(dp(15.))
+                            .line_height(dp(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .children(detail.map(|detail| div().text_color(t.text2).child(detail)))
+                    .child(
+                        crate::ui::dialog_buttons(
+                            None,
+                            [
+                                cancel.into_any_element(),
+                                self.dialog_button(danger, 1, t).into_any_element(),
+                            ],
+                        )
+                        .pt(dp(10.)),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// The dialog over the window: what goes and what stays, Cancel and Remove.
     fn remove_dialog(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (_, email) = self.confirm_remove.as_ref()?;
@@ -1827,6 +1944,8 @@ impl Render for SettingsWindow {
             .remove_dialog(&t, cx)
             .or_else(|| self.delete_dialog(&t, cx))
             .or_else(|| self.space_delete_dialog(&t, cx))
+            .or_else(|| self.quick_delete_dialog(&t, cx))
+            .or_else(|| self.filter_delete_dialog(&t, cx))
             .or_else(|| self.mailbox_dialog(&t, cx))
             .or_else(|| self.space_sheet_view(&t, cx))
             .or_else(|| self.reset_shortcuts_dialog(&t, cx))
@@ -3703,6 +3822,8 @@ impl SettingsWindow {
         self.confirm_remove.is_some()
             || self.confirm_delete.is_some()
             || self.confirm_space_delete.is_some()
+            || self.quick_delete.is_some()
+            || self.filters.deleting.is_some()
             || self.confirm_mailbox.is_some()
             || self.confirm_reset_shortcuts
             || self.confirm_import.is_some()
