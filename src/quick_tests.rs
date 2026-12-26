@@ -275,6 +275,24 @@ fn one_filed_in_part_keeps_the_folder_when_it_is_refused() {
     assert_eq!(labels, ["INBOX", "github"]);
 }
 
+/// Picked with one that is new to the folder: refused, only the new one loses it again.
+#[test]
+fn one_new_to_the_folder_leaves_it_when_refused_beside_one_filed_in_part() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = servers();
+    let now = chrono::Utc::now().timestamp_millis();
+    servers[0].add(Fake::thread("both", &["INBOX", "github"], now));
+    let (_one, _, nimbra, cx) = both_connected(&mut app, &servers);
+    show(&nimbra, View::Inbox, cx);
+    // The server does not know it any more, so it refuses the folder.
+    servers[0].threads.lock().unwrap().retain(|t| t.id != "w0");
+    run(&nimbra, &["both", "w0"], &to_github(), cx);
+    assert_eq!(there(&servers[0], "both"), ["github"]);
+    let (labels, listed) = here(&nimbra, "w0", cx);
+    assert!(listed, "back in the list");
+    assert_eq!(labels, ["INBOX", "UNREAD"]);
+}
+
 #[test]
 fn each_account_goes_by_its_own_folders_and_what_is_left_is_said() {
     let mut app = gpui::TestAppContext::single();
