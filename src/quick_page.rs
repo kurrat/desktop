@@ -92,7 +92,6 @@ impl SettingsWindow {
             ]
         );
         let actions = quick_actions::current();
-        let count = actions.len();
         let mut rows: Vec<AnyElement> = Vec::new();
         if !searching {
             rows.push(row(
@@ -108,9 +107,11 @@ impl SettingsWindow {
                     .on_click(cx.listener(|this, _, _, cx| this.open_quick(None, cx))),
             ));
         }
+        let last = actions.iter().rposition(|action| found(&action.name));
         for (i, action) in actions.iter().enumerate() {
             if found(&action.name) {
-                rows.push(self.quick_row(t, i, action, count, !searching, cx));
+                let last = last == Some(i);
+                rows.push(self.quick_row(t, i, &actions, last, !searching, cx));
             }
         }
         (!rows.is_empty()).then(|| {
@@ -131,11 +132,12 @@ impl SettingsWindow {
         &self,
         t: &Theme,
         i: usize,
-        action: &QuickAction,
-        count: usize,
+        actions: &[QuickAction],
+        last: bool,
         moves: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (action, count) = (&actions[i], actions.len());
         let name: SharedString = action.name.clone().into();
         let steps = action.steps_line();
         let key = quick_actions::key_of(action);
@@ -209,7 +211,7 @@ impl SettingsWindow {
             .child(row(t, &name, &steps, control))
             .children(
                 (self.quick_delete.as_ref() == Some(&action.id))
-                    .then(|| self.quick_delete_line(t, &name, cx)),
+                    .then(|| self.quick_delete_line(t, &name, last, cx)),
             );
         if !moves || count < 2 {
             return line.into_any_element();
@@ -232,8 +234,15 @@ impl SettingsWindow {
             .into_any_element()
     }
 
-    /// "Delete “GitHub”?" under its row, with Cancel and Delete.
-    fn quick_delete_line(&self, t: &Theme, name: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// "Delete “GitHub”?" under its row, with Cancel and Delete. Under the card's last row
+    /// it follows the card's rounded corners.
+    fn quick_delete_line(
+        &self,
+        t: &Theme,
+        name: &str,
+        last: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let question = t!("quick-delete-question", name = name);
         div()
             .id("quick-delete-ask")
@@ -245,6 +254,7 @@ impl SettingsWindow {
             .gap(dp(10.))
             .px(dp(16.))
             .py(dp(10.))
+            .when(last, |d| d.rounded_b(dp(13.)))
             .bg(t.selected)
             .child(
                 div()
