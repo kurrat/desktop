@@ -1068,6 +1068,10 @@ settings-attachment-reminder = Csatolmány-emlékeztető
 settings-attachment-reminder-detail = Küldés előtt rákérdez, ha az üzenet csatolmányt említ, de nincs benne.
 settings-compose-in-window = Új üzenetek és válaszok megnyitása új ablakban
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Gyorsműveletek
+settings-quick-actions-detail = Több lépés egyetlen billentyűvel, például megjelölés olvasottként, címke hozzáadása és áthelyezés.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Sablon létrehozásához írjon egy üzenetet, és a Sablonok menüben válassza a Mentés sablonként lehetőséget. Frissítéshez mentse az új változatot ugyanazzal a névvel.

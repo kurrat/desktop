@@ -3,7 +3,7 @@
 settings-backup = Sikkerhetskopi
 settings-backup-title = Sikkerhetskopier innstillinger
 # Shown under the buttons until one is used.
-settings-backup-detail = Valg, kontoer, signaturer, maler, filtre, adresser, notater, etikettfarger, snarveier og sveipehandlinger, i én fil. Passord, pålogginger og e-post er ikke med. Filen er ikke kryptert.
+settings-backup-detail = Valg, kontoer, signaturer, maler, filtre, adresser, notater, etikettfarger, snarveier, hurtighandlinger og sveipehandlinger, i én fil. Passord, pålogginger og e-post er ikke med. Filen er ikke kryptert.
 settings-backup-export = Eksporter…
 settings-backup-import = Importer…
 # The button of the system's Open dialog.
@@ -50,9 +50,9 @@ settings-backup-list-separator = {", "}
 settings-backup-replace-title = Vil du erstatte innstillingene dine?
 settings-backup-replace = Erstatt
 # { $name } is the file's name.
-settings-backup-replace-detail = Valgene, snarveiene og sveipehandlingene dine blir de som er i «{ $name }».
+settings-backup-replace-detail = Valgene, snarveiene, hurtighandlingene og sveipehandlingene dine blir de som er i «{ $name }».
 # { $accounts } lists the addresses ("a, b and c").
-settings-backup-replace-detail-accounts = Valgene, snarveiene og sveipehandlingene dine blir de som er i «{ $name }», og det samme gjelder signaturene, adressene og etikettfargene til { $accounts }.
+settings-backup-replace-detail-accounts = Valgene, snarveiene, hurtighandlingene og sveipehandlingene dine blir de som er i «{ $name }», og det samme gjelder signaturene, adressene og etikettfargene til { $accounts }.
 # Follows the sentence above. { $accounts } lists the addresses; { $n } is how many.
 settings-backup-replace-missing =
     { $n ->

@@ -59,7 +59,7 @@ impl Nimbra {
         self.mails = sample_accounts::inboxes();
         self.done = vec![false; self.mails.len()];
         self.picked.clear();
-        self.history.clear();
+        self.forget_undo();
         let (account, mailbox) = self.sample_landing(self.settings.active_space_id());
         self.account_id = account;
         self.mailbox = mailbox;
@@ -168,8 +168,7 @@ impl Nimbra {
         let same = id == self.account_id;
         self.account_id = id;
         if !same {
-            self.history.clear();
-            self.history_groups.clear();
+            self.forget_undo();
             self.picked.clear();
         }
         if self.mailbox == View::Inbox {

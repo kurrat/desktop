@@ -1037,6 +1037,10 @@ settings-attachment-reminder = 附件提醒
 settings-attachment-reminder-detail = 发送前，如果邮件提到附件却没有附件，会先询问。
 settings-compose-in-window = 在新窗口中打开新邮件和回复
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = 快速操作
+settings-quick-actions-detail = 用一个按键完成多个步骤，例如标记为已读、添加标签并移动。
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = 要创建模板，请写好邮件，然后在“模板”菜单中选择“存为模板”。要更新模板，请以相同名称保存新版本。

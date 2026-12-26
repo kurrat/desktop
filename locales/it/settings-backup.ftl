@@ -3,7 +3,7 @@
 settings-backup = Backup
 settings-backup-title = Backup delle impostazioni
 # Shown under the buttons until one is used.
-settings-backup-detail = Preferenze, account, firme, modelli, filtri, indirizzi, note, colori delle etichette, scorciatoie e azioni di scorrimento, in un unico file. Password, accessi e posta restano fuori. Il file non è crittografato.
+settings-backup-detail = Preferenze, account, firme, modelli, filtri, indirizzi, note, colori delle etichette, scorciatoie, azioni rapide e azioni di scorrimento, in un unico file. Password, accessi e posta restano fuori. Il file non è crittografato.
 settings-backup-export = Esporta…
 settings-backup-import = Importa…
 # The button of the system's Open dialog.
@@ -50,9 +50,9 @@ settings-backup-list-separator = {", "}
 settings-backup-replace-title = Sostituire le tue impostazioni?
 settings-backup-replace = Sostituisci
 # { $name } is the file's name.
-settings-backup-replace-detail = Preferenze, scorciatoie e azioni di scorrimento diventano quelle di «{ $name }».
+settings-backup-replace-detail = Preferenze, scorciatoie, azioni rapide e azioni di scorrimento diventano quelle di «{ $name }».
 # { $accounts } lists the addresses ("a, b and c").
-settings-backup-replace-detail-accounts = Preferenze, scorciatoie e azioni di scorrimento diventano quelle di «{ $name }», così come firme, indirizzi e colori delle etichette di { $accounts }.
+settings-backup-replace-detail-accounts = Preferenze, scorciatoie, azioni rapide e azioni di scorrimento diventano quelle di «{ $name }», così come firme, indirizzi e colori delle etichette di { $accounts }.
 # Follows the sentence above. { $accounts } lists the addresses; { $n } is how many.
 settings-backup-replace-missing =
     { $n ->

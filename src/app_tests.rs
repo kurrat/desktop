@@ -214,6 +214,7 @@ pub(super) fn one_app() -> OneApp {
     sign_ins().clear();
     // Keys a test changed in Settings › Shortcuts are the process's own: back to the defaults.
     crate::shortcuts::set_current(Default::default());
+    crate::quick_actions::set_current(Default::default());
     one
 }
 

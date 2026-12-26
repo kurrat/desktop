@@ -1030,6 +1030,10 @@ settings-row-notes-detail = Shows each note under its email in the list.
 settings-note-color = Note color
 settings-note-color-detail = Used for notes in the list and in open emails.
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Quick actions
+settings-quick-actions-detail = Several steps with one key, like mark read, label and move.
+
 ## Settings › Filters: what to do with new mail that matches a search, as Gmail's filters.
 settings-filters-what = Sort new mail as it arrives.
 settings-filters-none = No filters

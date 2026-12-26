@@ -1080,6 +1080,10 @@ settings-attachment-reminder = Υπενθύμιση συνημμένου
 settings-attachment-reminder-detail = Πριν την αποστολή, ρωτά όταν το μήνυμα αναφέρει συνημμένο αλλά δεν έχει.
 settings-compose-in-window = Άνοιγμα νέων μηνυμάτων και απαντήσεων σε νέο παράθυρο
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Γρήγορες ενέργειες
+settings-quick-actions-detail = Πολλά βήματα με ένα πλήκτρο, όπως σήμανση ως αναγνωσμένου, προσθήκη ετικέτας και μετακίνηση.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Για να δημιουργήσετε πρότυπο, γράψτε ένα μήνυμα και επιλέξτε Αποθήκευση ως πρότυπο από το μενού Πρότυπα. Για να ενημερώσετε ένα, αποθηκεύστε τη νέα έκδοση με το ίδιο όνομα.

@@ -1033,6 +1033,10 @@ settings-attachment-reminder = 첨부 파일 알림
 settings-attachment-reminder-detail = 보내기 전에 메시지에서 첨부를 언급했는데 첨부 파일이 없으면 확인합니다.
 settings-compose-in-window = 새 메시지와 답장을 새 창에서 열기
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = 빠른 동작
+settings-quick-actions-detail = 읽음으로 표시, 라벨 추가, 이동 같은 여러 단계를 키 하나로 실행합니다.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = 템플릿을 만들려면 메시지를 쓴 다음 템플릿 메뉴에서 템플릿으로 저장을 선택하세요. 업데이트하려면 새 버전을 같은 이름으로 저장하세요.

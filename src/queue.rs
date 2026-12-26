@@ -30,6 +30,17 @@ pub(super) enum Kind {
         label: String,
         name: String,
     },
+    /// A quick action (`quick_run.rs`), several changes at once under its own name.
+    Quick {
+        action: Box<crate::quick_actions::QuickAction>,
+        /// What it did, as its Undo pill says it.
+        said: String,
+        /// It took threads out of the list.
+        moves: bool,
+        /// Those that went along with a message of their conversation, to be reminded of only
+        /// (account and id): Retry does no more to them either.
+        reminded: Vec<(String, String)>,
+    },
 }
 
 /// How one of an action's changes to a thread ended.
@@ -241,6 +252,9 @@ pub(super) struct Jobs {
     /// An action just begun, for the Undo pill shown for the same command to follow
     /// (`Nimbra::begin_job`); cleared once that command is over.
     pub(super) fresh: Option<u64>,
+    /// The actions cancelled, and the threads of one cancelled alone (by account and id): a
+    /// cancelled action may have left the list before its last steps ask (`goes`).
+    stopped: HashSet<(u64, Option<(String, String)>)>,
 }
 
 /// The most finished actions kept, and for how long.
@@ -345,6 +359,21 @@ impl Jobs {
             .collect()
     }
 
+    /// Whether a thread of it still goes out: not once the action, or it alone, is cancelled.
+    pub(super) fn goes(&self, id: u64, (account, thread): (&str, &str)) -> bool {
+        let alone = Some((account.to_string(), thread.to_string()));
+        !self.stopped.contains(&(id, None)) && !self.stopped.contains(&(id, alone))
+    }
+
+    /// Whether a thread of it was cancelled with changes still waiting: they end unsent.
+    pub(super) fn ends_unsent(&self, id: u64, (account, thread): (&str, &str)) -> bool {
+        self.get(id).is_some_and(|job| {
+            (job.threads.iter())
+                .find(|((a, i), _)| a == account && i == thread)
+                .is_some_and(|(_, t)| t.pending > 0 && !t.sending && (job.cancelled || t.cancelled))
+        })
+    }
+
     /// The ✕ on a thread of an action that has not gone out: it is not sent when its turn
     /// comes, and is put back then. Whether it was still waiting.
     pub(super) fn cancel_thread(&mut self, id: u64, (account, thread): (&str, &str)) -> bool {
@@ -358,6 +387,8 @@ impl Jobs {
         {
             Some((_, t)) if t.pending > 0 && !t.sending && !t.cancelled => {
                 t.cancelled = true;
+                let key = (account.to_string(), thread.to_string());
+                self.stopped.insert((id, Some(key)));
                 true
             }
             _ => false,
@@ -404,6 +435,7 @@ impl Jobs {
         match self.get_mut(id) {
             Some(job) if matches!(job.phase(), Phase::Waiting | Phase::Running) => {
                 job.cancelled = true;
+                self.stopped.insert((id, None));
                 true
             }
             _ => false,
@@ -455,6 +487,7 @@ impl Jobs {
         let removes = match &last.kind {
             Kind::Change(change) => removes(*change),
             Kind::Move { .. } => true,
+            Kind::Quick { moves, .. } => *moves,
         };
         // While it runs too: Undo waits for its changes, then takes them back.
         let phase = last.phase();
@@ -711,6 +744,7 @@ fn moves(kind: &Kind) -> bool {
     match kind {
         Kind::Change(change) => removes(*change),
         Kind::Move { .. } => true,
+        Kind::Quick { moves, .. } => *moves,
     }
 }
 
@@ -737,6 +771,7 @@ pub(super) fn title(kind: &Kind) -> String {
             Unstar => t!("actions-menu-unstar"),
         },
         Kind::Move { name, .. } => t!("queue-move-to", name = name.clone()),
+        Kind::Quick { action, .. } => action.name.clone().into(),
     }
     .to_string()
 }
@@ -756,6 +791,7 @@ pub(super) fn kind_icon(kind: &Kind) -> &'static str {
             Unstar => "star-minus",
         },
         Kind::Move { .. } => "folder-input",
+        Kind::Quick { .. } => "zap",
     }
 }
 
@@ -1139,6 +1175,7 @@ pub(super) fn finished_line(kind: &Kind, n: usize) -> String {
             Unstar => t!("queue-done-unstarred", n = n),
         },
         Kind::Move { name, .. } => t!("queue-done-moved", n = n, name = name.clone()),
+        Kind::Quick { said, .. } => said.clone().into(),
     }
     .to_string()
 }
@@ -1463,6 +1500,7 @@ impl Nimbra {
         };
         let kind = job.kind.clone();
         let failed = job.failed();
+        let count = failed.len();
         let rows: Vec<usize> = failed
             .iter()
             .filter_map(|(account, thread)| self.row_of(thread, account))
@@ -1474,11 +1512,32 @@ impl Nimbra {
             .into_iter()
             .filter(|(account, thread)| self.row_of(thread, account).is_none())
             .collect();
+        // A quick action sets what is not so already: run again on those listed. With one
+        // that is not, it stays in the queue, to be tried again where all of them are.
+        if let Kind::Quick {
+            action, reminded, ..
+        } = &kind
+        {
+            if rows.len() < count {
+                self.notice = Some(t!("actions-not-in-mailbox"));
+                cx.notify();
+                return;
+            }
+            self.jobs.forget(id);
+            let only: Vec<usize> = reminded
+                .iter()
+                .filter_map(|(account, thread)| self.row_of(thread, account))
+                .collect();
+            if !rows.is_empty() {
+                self.run_quick(action, rows, &only, cx);
+            }
+            return;
+        }
         self.jobs.forget(id);
         if !away.is_empty() {
             let change = match &kind {
                 Kind::Change(change) => *change,
-                Kind::Move { .. } => mail::Change::Archive,
+                Kind::Move { .. } | Kind::Quick { .. } => mail::Change::Archive,
             };
             if matches!(kind, Kind::Move { .. }) {
                 self.jobs.naming = Some(kind.clone());
@@ -1521,6 +1580,7 @@ impl Nimbra {
             Kind::Move { label, .. } => {
                 self.move_selected(MoveTarget::Label(label), cx);
             }
+            Kind::Quick { .. } => {}
         }
         if restore {
             self.picked = picked;
@@ -1626,8 +1686,12 @@ impl Nimbra {
                 outbox::Action::Relabel { add, remove } => {
                     // Out of the inbox into a label: back in the inbox, the label off.
                     if let Some(row) = self.row_of(&id, account) {
-                        let moved =
-                            shown && self.moved.contains_key(&(id.clone(), account.to_string()));
+                        // Not for a tag a quick action put on beside the move.
+                        let moved = shown
+                            && self
+                                .moved
+                                .get(&(id.clone(), account.to_string()))
+                                .is_some_and(|label| add.contains(label));
                         if remove.iter().any(|l| l == "INBOX") || moved {
                             self.done[row] = false;
                         }
@@ -1638,8 +1702,9 @@ impl Nimbra {
                             }
                         }
                     }
-                    if shown {
-                        self.moved.remove(&(id.clone(), account.to_string()));
+                    let key = (id.clone(), account.to_string());
+                    if shown && self.moved.get(&key).is_some_and(|l| add.contains(l)) {
+                        self.moved.remove(&key);
                     }
                 }
                 outbox::Action::Delete | outbox::Action::Empty(_) => {}
@@ -1658,7 +1723,7 @@ impl Nimbra {
         removed: bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(undo) = change.inverse() {
+        if let Some(undo) = super::kept::opposite(change) {
             self.relabel_kept(account, id, undo);
         }
         if removed {

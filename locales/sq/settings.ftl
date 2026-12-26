@@ -1067,6 +1067,10 @@ settings-attachment-reminder = Kujtues për bashkëngjitje
 settings-attachment-reminder-detail = Para dërgimit, pyet kur mesazhi përmend një bashkëngjitje, por nuk ka asnjë.
 settings-compose-in-window = Hapi mesazhet e reja dhe përgjigjet në një dritare të re
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Veprime të shpejta
+settings-quick-actions-detail = Disa hapa me një tast, si shënimi si të lexuar, vendosja e një etikete dhe zhvendosja.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Për të krijuar një shabllon, shkruani një mesazh dhe zgjidhni Ruaje si shabllon te menyja Shabllonet. Për ta përditësuar, ruajeni versionin e ri me të njëjtin emër.

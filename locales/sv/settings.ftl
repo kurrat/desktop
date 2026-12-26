@@ -1064,6 +1064,10 @@ settings-attachment-reminder = Påminnelse om bilaga
 settings-attachment-reminder-detail = Frågar innan du skickar om meddelandet nämner en bilaga men saknar en.
 settings-compose-in-window = Öppna nya meddelanden och svar i ett nytt fönster
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Snabbåtgärder
+settings-quick-actions-detail = Flera steg med en tangent, som att markera som läst, lägga till en etikett och flytta.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Skapa en mall genom att skriva ett meddelande och välja Spara som mall i menyn Mallar. Uppdatera en mall genom att spara den nya versionen med samma namn.

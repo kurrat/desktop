@@ -1064,6 +1064,10 @@ settings-attachment-reminder = Bijlageherinnering
 settings-attachment-reminder-detail = Vraagt voor het verzenden of je een bijlage noemt maar er geen hebt.
 settings-compose-in-window = Nieuwe berichten en antwoorden in een nieuw venster openen
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Snelle acties
+settings-quick-actions-detail = Meerdere stappen met één toets, zoals markeren als gelezen, een label toevoegen en verplaatsen.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Schrijf een bericht en kies Bewaren als sjabloon in het menu Sjablonen om een sjabloon te maken. Bewaar de nieuwe versie onder dezelfde naam om het bij te werken.

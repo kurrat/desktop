@@ -1033,6 +1033,10 @@ settings-attachment-reminder = 添付ファイルのリマインダー
 settings-attachment-reminder-detail = 送信前に、本文で添付に触れているのに添付がない場合に確認します。
 settings-compose-in-window = 新規メッセージと返信を新しいウインドウで開く
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = クイックアクション
+settings-quick-actions-detail = 既読にする、ラベルを付ける、移動するなど、複数のステップを1つのキーで行います。
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = テンプレートを作るには、メッセージを書いて「テンプレート」メニューから「テンプレートとして保存」を選びます。更新するには、新しい内容を同じ名前で保存します。

@@ -399,3 +399,32 @@ fn the_users_own_accounts_are_known_to_the_screener() {
     assert!(super::screener::is_saved_contact("me@home.example"));
     assert!(!super::screener::is_saved_contact("ana@example.com"));
 }
+
+/// Its rows are in the inbox: a quick action that archives or moves takes them off the list.
+#[test]
+fn a_quick_action_takes_what_waits_off_the_list() {
+    use crate::quick_actions::{QuickAction, Then, set_current};
+    let mut app = gpui::TestAppContext::single();
+    let (_one, fake, nimbra, cx) = screened(&mut app);
+    open_screener(&nimbra, cx);
+    assert!(shown(&nimbra, cx).contains(&"ana".to_string()));
+    set_current(vec![QuickAction {
+        id: "quick-1".into(),
+        name: "Done".into(),
+        then: Then::Archive,
+        ..Default::default()
+    }]);
+    nimbra.update(cx, |n, cx| {
+        let row = n.mails.iter().position(|m| m.id.as_deref() == Some("ana"));
+        n.selected = row.expect("listed");
+        n.reader_idle = false;
+        n.run_quick_action("quick-1", cx);
+    });
+    settle(cx);
+    assert!(!fake.labels_of("ana").contains(&"INBOX".to_string()));
+    assert_eq!(shown(&nimbra, cx), ["ben"]);
+    nimbra.update(cx, |n, cx| n.undo(cx));
+    settle(cx);
+    assert!(fake.labels_of("ana").contains(&"INBOX".to_string()));
+    set_current(Vec::new());
+}

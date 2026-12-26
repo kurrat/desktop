@@ -97,6 +97,8 @@ struct EveryList {
     scroll: gpui::Point<gpui::Pixels>,
     history: Vec<usize>,
     history_groups: Vec<usize>,
+    undo_quick: Option<super::quick_run::UndoQuick>,
+    quick_behind: Vec<super::quick_run::UndoQuick>,
     removed_by: HashMap<ThreadKey, mail::Change>,
     removed_duplicates: HashMap<ThreadKey, Vec<super::RemovedDuplicate>>,
     moved: HashMap<ThreadKey, String>,
@@ -465,6 +467,8 @@ impl Nimbra {
             scroll: self.list_scroll.offset(),
             history: self.history.clone(),
             history_groups: self.history_groups.clone(),
+            undo_quick: self.undo_quick.clone(),
+            quick_behind: self.quick_behind.clone(),
             removed_by: self.removed_by.clone(),
             removed_duplicates: self.removed_duplicates.clone(),
             moved: self.moved.clone(),
@@ -483,6 +487,8 @@ impl Nimbra {
         self.list_scroll.set_offset(list.scroll);
         self.history = list.history;
         self.history_groups = list.history_groups;
+        self.undo_quick = list.undo_quick;
+        self.quick_behind = list.quick_behind;
         self.removed_by = list.removed_by;
         self.removed_duplicates = list.removed_duplicates;
         self.moved = list.moved;
@@ -1235,8 +1241,7 @@ impl Nimbra {
         self.mailbox = View::Inbox;
         self.mails.clear();
         self.done.clear();
-        self.history.clear();
-        self.history_groups.clear();
+        self.forget_undo();
         // Rows taken out of the lists let go of here would go back in this account's. Every
         // account's lists stay, and so do theirs.
         self.pruned.retain(|_, rows| {
@@ -2291,7 +2296,13 @@ impl Nimbra {
             threads.retain(|thread| thread.account != account);
             threads.is_empty()
         });
-        if message.is_some() || discard.is_some() || unscheduled.is_some() || in_place.is_some() {
+        let quick = self.forget_quick_of(account);
+        if message.is_some()
+            || discard.is_some()
+            || unscheduled.is_some()
+            || in_place.is_some()
+            || quick
+        {
             self.close_undo(cx);
         }
         self.jobs.forget_account(account);
@@ -2416,9 +2427,8 @@ impl Nimbra {
         self.cache.clear();
         self.mails.clear();
         self.done.clear();
-        self.history.clear();
+        self.forget_undo();
         self.picked.clear();
-        self.history_groups.clear();
         self.back.clear();
         self.forward.clear();
         self.scheduled.clear();

@@ -1125,6 +1125,10 @@ settings-attachment-reminder = Напоминание о вложении
 settings-attachment-reminder-detail = Перед отправкой спрашивает, если письмо упоминает вложение, но его нет.
 settings-compose-in-window = Открывать новые письма и ответы в новом окне
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Быстрые действия
+settings-quick-actions-detail = Несколько шагов одной клавишей, например отметить как прочитанное, добавить ярлык и переместить.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Чтобы создать шаблон, напишите письмо и выберите «Сохранить как шаблон» в меню «Шаблоны». Чтобы обновить шаблон, сохраните новую версию под тем же названием.

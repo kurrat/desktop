@@ -1,6 +1,7 @@
 //! Labels: putting them on threads and taking them off, moving a thread to one, and the
 //! sheet that creates, renames and deletes them.
 
+use super::mailbox::{Ends, Over};
 use super::*;
 use crate::outbox;
 
@@ -2347,7 +2348,7 @@ impl Nimbra {
 
     /// `back_to_label`'s change, on the server.
     fn send_back(&mut self, account: &str, id: String, label: String, cx: &mut Context<Self>) {
-        self.relabel_on_server(account, id, label, "INBOX".into(), cx);
+        self.relabel_on_server(account, id, label, "INBOX".into(), (None, None), cx);
     }
 
     /// Into `add` and out of `remove` in one change, on the server: written down first,
@@ -2358,6 +2359,7 @@ impl Nimbra {
         id: String,
         add: String,
         remove: String,
+        (after, done): (Option<Over>, Option<std::rc::Rc<Ends>>),
         cx: &mut Context<Self>,
     ) {
         let Some(client) = self.client_for(Some(account)) else {
@@ -2373,6 +2375,10 @@ impl Nimbra {
         };
         let working = self.writes.begin();
         cx.spawn(async move |this, cx| {
+            let _done = done;
+            if let Some(after) = after {
+                after.await.ok();
+            }
             let write_down = going.write_down();
             let result = cx
                 .background_executor()
@@ -2925,7 +2931,7 @@ impl Nimbra {
 /// on a server that keeps each message in one folder (`Provider::folders_only`). None into
 /// a Proton Mail Bridge label or an IMAP tag, which sit beside the message's folder
 /// (`keyboard::is_tag`), nor out of one.
-fn folders_left(labels: &[mail::Label], on: &[String], target: &str) -> Vec<String> {
+pub(super) fn folders_left(labels: &[mail::Label], on: &[String], target: &str) -> Vec<String> {
     let folder = |l: &mail::Label| !keyboard::is_tag(l);
     if !labels.iter().any(|l| l.id == target && folder(l)) {
         return Vec::new();

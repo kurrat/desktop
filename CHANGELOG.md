@@ -8,6 +8,7 @@
 - **Filters sort new mail as it arrives.** In Settings › Filters, say what mail to match and what to do with it: skip the inbox, mark it read, star it, label it, move it to a folder or to Trash. Filter messages like this, in a message's ⋯ menu, and Create filter, in a search, start one for you. Backing up your settings keeps your filters, and importing adds them to the ones you have. An assistant can ask to add or delete a filter, and Nimbra does it only with your yes. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **Templates for messages you write often.** The Templates button beside Attach files saves a message, with its formatting and pictures, and starts others from it. Rename or delete them in Settings › Composing. Backing up your settings keeps your templates, and importing adds them to the ones you have. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **Start a new message from Nimbra's icon on Linux.** Right-click the icon in the dock or the app grid and choose New Message.
+- **Quick actions run several steps with one key.** Mark read, star, label, set a reminder, then archive or move, on one conversation or all those you selected. Make them in Settings › Shortcuts. One Undo takes the whole action back. Thanks, [kurrat](https://github.com/kurrat).
 
 ### Changed
 

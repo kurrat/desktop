@@ -3,7 +3,7 @@
 settings-backup = Backup
 settings-backup-title = Einstellungen sichern
 # Shown under the buttons until one is used.
-settings-backup-detail = Einstellungen, Konten, Signaturen, Vorlagen, Filter, Adressen, Notizen, Labelfarben, Kurzbefehle und Wischaktionen in einer Datei. Passwörter, Anmeldungen und E-Mails bleiben draußen. Die Datei ist nicht verschlüsselt.
+settings-backup-detail = Einstellungen, Konten, Signaturen, Vorlagen, Filter, Adressen, Notizen, Labelfarben, Kurzbefehle, Schnellaktionen und Wischaktionen in einer Datei. Passwörter, Anmeldungen und E-Mails bleiben draußen. Die Datei ist nicht verschlüsselt.
 settings-backup-export = Exportieren …
 settings-backup-import = Importieren …
 # The button of the system's Open dialog.
@@ -50,9 +50,9 @@ settings-backup-list-separator = {", "}
 settings-backup-replace-title = Deine Einstellungen ersetzen?
 settings-backup-replace = Ersetzen
 # { $name } is the file's name.
-settings-backup-replace-detail = Deine Einstellungen, Kurzbefehle und Wischaktionen werden durch die aus „{ $name }“ ersetzt.
+settings-backup-replace-detail = Deine Einstellungen, Kurzbefehle, Schnellaktionen und Wischaktionen werden durch die aus „{ $name }“ ersetzt.
 # { $accounts } lists the addresses ("a, b and c").
-settings-backup-replace-detail-accounts = Deine Einstellungen, Kurzbefehle und Wischaktionen werden durch die aus „{ $name }“ ersetzt, ebenso die Signaturen, Adressen und Labelfarben von { $accounts }.
+settings-backup-replace-detail-accounts = Deine Einstellungen, Kurzbefehle, Schnellaktionen und Wischaktionen werden durch die aus „{ $name }“ ersetzt, ebenso die Signaturen, Adressen und Labelfarben von { $accounts }.
 # Follows the sentence above. { $accounts } lists the addresses; { $n } is how many.
 settings-backup-replace-missing =
     { $n ->

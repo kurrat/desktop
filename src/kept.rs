@@ -158,6 +158,16 @@ pub(super) fn next_token(more: bool, cursor: Option<String>) -> Option<String> {
     cursor.filter(|_| more).map(|cursor| kept_token(&cursor))
 }
 
+/// What takes `change` back here: `Change::inverse`, and for the read state too, which the
+/// engine leaves out.
+pub(super) fn opposite(change: mail::Change) -> Option<mail::Change> {
+    match change {
+        mail::Change::MarkRead => Some(mail::Change::MarkUnread),
+        mail::Change::MarkUnread => Some(mail::Change::MarkRead),
+        _ => change.inverse(),
+    }
+}
+
 /// The labels a change adds and takes off, as the store keeps them, so every kept mailbox
 /// shows it before the change feed confirms it.
 pub(super) fn relabeling(

@@ -1113,6 +1113,10 @@ settings-attachment-reminder = Przypomnienie o załączniku
 settings-attachment-reminder-detail = Przed wysłaniem pyta, gdy wiadomość wspomina o załączniku, ale go nie ma.
 settings-compose-in-window = Otwieraj nowe wiadomości i odpowiedzi w nowym oknie
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Szybkie akcje
+settings-quick-actions-detail = Kilka kroków jednym klawiszem, na przykład oznaczenie jako przeczytane, dodanie etykiety i przeniesienie.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Aby utworzyć szablon, napisz wiadomość i wybierz Zapisz jako szablon z menu Szablony. Aby go zaktualizować, zapisz nową wersję pod tą samą nazwą.

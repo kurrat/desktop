@@ -1080,6 +1080,10 @@ settings-attachment-reminder = Liitemuistutus
 settings-attachment-reminder-detail = Kysyy ennen lähettämistä, jos viesti mainitsee liitteen mutta siinä ei ole sitä.
 settings-compose-in-window = Avaa uudet viestit ja vastaukset uudessa ikkunassa
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Pikatoiminnot
+settings-quick-actions-detail = Useita vaiheita yhdellä näppäimellä, kuten merkitse luetuksi, lisää tunniste ja siirrä.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Luo mallipohja kirjoittamalla viesti ja valitsemalla Mallipohjat-valikosta Tallenna mallipohjaksi. Päivitä mallipohja tallentamalla uusi versio samalla nimellä.

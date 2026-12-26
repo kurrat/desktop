@@ -1087,6 +1087,10 @@ settings-attachment-reminder = Promemoria allegati
 settings-attachment-reminder-detail = Prima dell’invio, chiede conferma se il messaggio cita un allegato ma non ne ha.
 settings-compose-in-window = Apri i nuovi messaggi e le risposte in una nuova finestra
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Azioni rapide
+settings-quick-actions-detail = Più passaggi con un solo tasto, come segnare come letto, aggiungere un’etichetta e spostare.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Per creare un modello, scrivi un messaggio e scegli Salva come modello dal menu Modelli. Per aggiornarlo, salva la nuova versione con lo stesso nome.

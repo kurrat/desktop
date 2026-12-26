@@ -1182,6 +1182,10 @@ settings-attachment-reminder = Připomínka přílohy
 settings-attachment-reminder-detail = Před odesláním se zeptá, když zpráva zmiňuje přílohu, ale žádnou nemá.
 settings-compose-in-window = Otevírat nové zprávy a odpovědi v novém okně
 
+# Settings › Shortcuts: the list of quick actions, and what they are.
+settings-quick-actions = Rychlé akce
+settings-quick-actions-detail = Několik kroků jednou klávesou, třeba označit jako přečtené, přidat štítek a přesunout.
+
 ## Composing › Templates (the composer's saved messages)
 
 settings-templates-how = Šablonu vytvoříš tak, že napíšeš zprávu a v nabídce Šablony zvolíš Uložit jako šablonu. Chceš-li ji změnit, ulož novou verzi pod stejným názvem.

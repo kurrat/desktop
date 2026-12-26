@@ -2777,8 +2777,7 @@ impl Nimbra {
         } else {
             self.mails.clear();
             self.done.clear();
-            self.history.clear();
-            self.history_groups.clear();
+            self.forget_undo();
             self.selected = 0;
             // A result clicked in the search panel is listed (and opened) straight away, so
             // only the reading pane loads instead of the whole window.

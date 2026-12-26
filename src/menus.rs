@@ -171,6 +171,7 @@ impl Menu {
             Menu::More | Menu::Message(_) => t!("reading-more-actions"),
             Menu::From => t!("compose-from"),
             Menu::MoveTo => t!("reading-move-to"),
+            Menu::Quick => t!("settings-quick-actions"),
             Menu::Label(_) | Menu::EveryLabel(_) => t!("actions-menu-label-a11y"),
             Menu::Row(_) => t!("actions-menu-conversation-a11y"),
             Menu::Mailbox(_) | Menu::Hidden(_) => t!("actions-menu-mailbox-a11y"),
@@ -205,6 +206,8 @@ pub(super) enum Menu {
     From,
     /// Inbox, a label or Spam, for the open thread.
     MoveTo,
+    /// The quick actions, for the open or picked threads, then their settings.
+    Quick,
     /// Edit a label, make one inside it (Gmail's), or delete it (right-click in the
     /// sidebar), by index.
     Label(usize),
@@ -2884,6 +2887,9 @@ impl Nimbra {
         {
             return;
         }
+        if menu == Menu::Quick && !self.quick_ready() {
+            return;
+        }
         let just_dismissed = self.menu_dismissed.take().is_some_and(|(closed, at)| {
             closed == menu && at.elapsed() < Duration::from_millis(400)
         });
@@ -2911,7 +2917,7 @@ impl Nimbra {
         }
         self.menu_for = match menu {
             Menu::Row(index) => Some(self.meant_for(&self.row_menu_rows(index))),
-            Menu::Labels | Menu::MoveTo | Menu::More | Menu::Message(_) => {
+            Menu::Labels | Menu::MoveTo | Menu::Quick | Menu::More | Menu::Message(_) => {
                 Some(self.meant_for(&self.targets()))
             }
             _ => None,
@@ -3029,6 +3035,14 @@ impl Nimbra {
                 } else {
                     items
                 }
+            }
+            Menu::Quick => {
+                let actions = crate::quick_actions::current();
+                self.menu_quick = actions.iter().map(|a| a.id.clone()).collect();
+                breaks.push(actions.len());
+                let actions = actions.into_iter().map(|a| ("zap", a.name.into(), t.text2));
+                let edit = ("settings", t!("quick-menu-edit"), t.text2);
+                actions.chain([edit]).collect()
             }
             // Drawn from `accounts` below, with their photos.
             Menu::From => Vec::new(),
@@ -3509,7 +3523,7 @@ impl Nimbra {
             // Under its button, wherever the toolbar has it: Label and Move to start at the
             // button's left edge, ⋯ (at the far right) ends at its right one.
             // Opened from a row's menu, where that was (below).
-            Menu::Labels | Menu::MoveTo if beside.is_none() => match anchored {
+            Menu::Labels | Menu::MoveTo | Menu::Quick if beside.is_none() => match anchored {
                 Some((left, bottom, _)) => (left, bottom + 4.),
                 None => (pane_left + 150., 50.),
             },
@@ -3544,6 +3558,7 @@ impl Nimbra {
             Menu::Row(_)
             | Menu::Labels
             | Menu::MoveTo
+            | Menu::Quick
             | Menu::Label(_)
             | Menu::EveryLabel(_)
             | Menu::Mailbox(_)
@@ -3584,6 +3599,7 @@ impl Nimbra {
             menu,
             Menu::Labels
                 | Menu::MoveTo
+                | Menu::Quick
                 | Menu::More
                 | Menu::Message(_)
                 | Menu::Queue
@@ -3613,6 +3629,13 @@ impl Nimbra {
         // A row's menu: the keys of what its items do, for a screen reader.
         let item_keys: Vec<SharedString> = if matches!(menu, Menu::Row(_)) {
             self.row_actions.iter().map(|a| a.key()).collect()
+        } else if menu == Menu::Quick {
+            let keys = crate::quick_actions::current().into_iter().map(|a| {
+                crate::quick_actions::key_of(&a)
+                    .map(|key| crate::shortcuts::glyph(&key).into())
+                    .unwrap_or_default()
+            });
+            keys.collect()
         } else {
             Vec::new()
         };
@@ -4445,7 +4468,7 @@ impl Nimbra {
     ) {
         if matches!(
             menu,
-            Menu::Labels | Menu::MoveTo | Menu::More | Menu::Message(_)
+            Menu::Labels | Menu::MoveTo | Menu::Quick | Menu::More | Menu::Message(_)
         ) && !self.still_meant(&meant, cx)
         {
             return;
@@ -4483,6 +4506,14 @@ impl Nimbra {
             (Menu::MoveTo, index) => {
                 if let Some(target) = self.move_targets.get(index).cloned() {
                     self.move_selected(target, cx);
+                }
+            }
+            (Menu::Quick, index) if index == self.menu_quick.len() => {
+                self.open_settings_on(Some(settings_window::Tab::Shortcuts), None, cx)
+            }
+            (Menu::Quick, index) => {
+                if let Some(id) = self.menu_quick.get(index).cloned() {
+                    self.run_quick_action(&id, cx);
                 }
             }
             (Menu::Hidden(section), index) => {
@@ -5607,6 +5638,7 @@ impl Nimbra {
             // These menus only exist as pop-up windows.
             Menu::Row(_)
             | Menu::MoveTo
+            | Menu::Quick
             | Menu::Label(_)
             | Menu::EveryLabel(_)
             | Menu::From

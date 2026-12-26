@@ -3,7 +3,7 @@
 settings-backup = Резервна копія
 settings-backup-title = Резервна копія параметрів
 # Shown under the buttons until one is used.
-settings-backup-detail = Параметри, облікові записи, підписи, шаблони, фільтри, адреси, нотатки, кольори міток, скорочення й дії жестів в одному файлі. Паролі, дані входу й пошта не потрапляють у нього. Файл не зашифровано.
+settings-backup-detail = Параметри, облікові записи, підписи, шаблони, фільтри, адреси, нотатки, кольори міток, скорочення, швидкі дії й дії жестів в одному файлі. Паролі, дані входу й пошта не потрапляють у нього. Файл не зашифровано.
 settings-backup-export = Експортувати…
 settings-backup-import = Імпортувати…
 # The button of the system's Open dialog.
@@ -53,9 +53,9 @@ settings-backup-list-separator = {", "}
 settings-backup-replace-title = Замінити ваші параметри?
 settings-backup-replace = Замінити
 # { $name } is the file's name.
-settings-backup-replace-detail = Ваші параметри, скорочення й дії жестів буде замінено тими, що в «{ $name }».
+settings-backup-replace-detail = Ваші параметри, скорочення, швидкі дії й дії жестів буде замінено тими, що в «{ $name }».
 # { $accounts } lists the addresses ("a, b and c").
-settings-backup-replace-detail-accounts = Ваші параметри, скорочення й дії жестів буде замінено тими, що в «{ $name }», як і підписи, адреси та кольори міток для { $accounts }.
+settings-backup-replace-detail-accounts = Ваші параметри, скорочення, швидкі дії й дії жестів буде замінено тими, що в «{ $name }», як і підписи, адреси та кольори міток для { $accounts }.
 # Follows the sentence above. { $accounts } lists the addresses; { $n } is how many.
 settings-backup-replace-missing =
     { $n ->
