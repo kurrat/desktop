@@ -3491,6 +3491,77 @@ impl SettingsWindow {
         // for the installer's copy and a portable one, and on Linux for the copies that
         // update (`update::enabled`).
         let mut rows = vec![tray_row, every_row, save_row];
+        // The widgets on the desktop (Windows): their own preferences (`desktop_widget`),
+        // saved at once. Each is off, behind the other windows or over them, and comes,
+        // goes or moves as that is picked.
+        let widgets = [
+            setting!(
+                General,
+                "desktop-widget",
+                "settings-desktop-widget",
+                "settings-desktop-widget-detail",
+                keywords = ["widget", "desktop", "inbox"],
+                available = |_| cfg!(target_os = "windows")
+            ),
+            setting!(
+                General,
+                "desktop-widget-unread",
+                "settings-desktop-widget-unread",
+                "settings-desktop-widget-unread-detail",
+                keywords = ["widget", "desktop", "unread", "count"],
+                available = |_| cfg!(target_os = "windows")
+            ),
+            setting!(
+                General,
+                "desktop-widget-accounts",
+                "settings-desktop-widget-accounts",
+                "settings-desktop-widget-accounts-detail",
+                keywords = ["widget", "desktop", "accounts", "unread"],
+                available = |_| cfg!(target_os = "windows")
+            ),
+        ];
+        #[cfg(target_os = "windows")]
+        for (place, (widget, kind)) in widgets
+            .into_iter()
+            .zip({
+                use crate::widget_kinds::Kind;
+                [Kind::Inbox, Kind::Unread, Kind::Accounts]
+            })
+            .enumerate()
+        {
+            use crate::desktop_widget::Show;
+            const SHOWS: [Show; 3] = [Show::Off, Show::Behind, Show::OnTop];
+            let options = [
+                t!("settings-desktop-widget-off"),
+                t!("settings-desktop-widget-behind"),
+                t!("settings-desktop-widget-top"),
+            ];
+            let options: Vec<&str> = options.iter().map(|o| o.as_ref()).collect();
+            let shown = crate::desktop_widget::shown(kind);
+            let (label, detail) = (widget.label(), widget.detail());
+            rows.insert(
+                1 + place,
+                row(
+                    t,
+                    &label,
+                    &detail,
+                    self.choice_with(
+                        t,
+                        widget.id,
+                        &label,
+                        &options,
+                        SHOWS.iter().position(|show| *show == shown).unwrap_or(0),
+                        cx,
+                        move |_, i, cx| {
+                            crate::desktop_widget::set_shown(kind, SHOWS[i], cx);
+                            cx.notify();
+                        },
+                    ),
+                ),
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = widgets;
         if crate::system::can_open_at_login() {
             rows.insert(0, login_row);
         }

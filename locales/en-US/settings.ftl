@@ -193,6 +193,19 @@ settings-tray-detail =
         [macos] Open Nimbra, check for mail or quit from its icon in the menu bar.
        *[other] Closing the window leaves Nimbra running in the tray, checking for mail and notifying you. Quit from the tray icon's menu.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Inbox on the desktop
+settings-desktop-widget-detail = Your newest mail in a small window.
+settings-desktop-widget-unread = Unread count on the desktop
+settings-desktop-widget-unread-detail = How much unread mail you have.
+settings-desktop-widget-accounts = Accounts on the desktop
+settings-desktop-widget-accounts-detail = The unread mail in each account.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Off
+settings-desktop-widget-behind = Background
+settings-desktop-widget-top = On top
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Keep Nimbra running in the background
 settings-tray-none-detail = Closing the window leaves Nimbra running, checking for mail and notifying you. Open Nimbra again to bring the window back, or press { -mod }Q in it to quit.

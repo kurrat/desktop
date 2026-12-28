@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::integration::NoteAction;
-use crate::widgets::{Account, Content, Conversation, Group, Kind, List, Press, Pressed};
+use crate::widget_kinds::{Account, Content, Conversation, Group, Kind, List, Press, Pressed};
 use nimbra_core::mailstore::MailStore;
 use nimbra_core::settings::BadgeCount;
 use std::sync::mpsc::SyncSender;
@@ -146,10 +146,11 @@ struct KeptInbox {
 impl Nimbra {
     /// A widget asks what to show: it is on the desktop, so it is followed from now on.
     /// Asked as Nimbra opens, it is answered once the accounts are open, not with no mail.
+    /// One with no `answer` to wait for (Windows) is drawn again with what it shows.
     pub(super) fn widget_asked(
         &mut self,
         kind: Kind,
-        answer: SyncSender<Content>,
+        answer: Option<SyncSender<Content>>,
         cx: &mut Context<Self>,
     ) {
         let first = self.widgets.told.is_empty();
@@ -176,8 +177,9 @@ impl Nimbra {
                 let content = this.widgets.keep(kind, begun, content);
                 // It gave up waiting and shows what it did before, or another of its kind
                 // does: drawn again.
-                if answer.send(content).is_err() || outdated {
-                    draw_again(kind, cx);
+                let told = answer.is_some_and(|answer| answer.send(content).is_ok());
+                if !told || outdated {
+                    this.draw_widget_again(kind, cx);
                 }
             })
         })
@@ -250,7 +252,7 @@ impl Nimbra {
     fn widget_compared(&mut self, kind: Kind, begun: u64, content: Content, cx: &mut App) {
         if self.widgets.outdated(kind, begun, &content) {
             self.widgets.keep(kind, begun, content);
-            draw_again(kind, cx);
+            self.draw_widget_again(kind, cx);
         }
     }
 
@@ -407,6 +409,16 @@ impl Nimbra {
                 content.undo = t!("actions-menu-undo").to_string();
                 if unread > 0 {
                     content.caption = t!("widgets-unread-count", count = unread).to_string();
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    let waiting: usize = accounts
+                        .iter()
+                        .map(|account| self.waiting_from(&account.id).len())
+                        .sum();
+                    if waiting > 0 {
+                        content.waiting = t!("widgets-gatekeeper", n = waiting).to_string();
+                    }
                 }
                 if accounts.len() > 1 {
                     let ids = accounts.iter().map(|account| account.id.clone());
@@ -740,10 +752,79 @@ fn host_name(email: &str) -> String {
     })
 }
 
-/// `widgets::draw_again`, away from the main thread: it talks to macOS.
-fn draw_again(kind: Kind, cx: &mut App) {
-    cx.background_spawn(async move { crate::widgets::draw_again(kind) })
-        .detach();
+impl Nimbra {
+    /// Has the widgets of this kind drawn again. On a Mac macOS is asked to
+    /// (`widgets::draw_again`), away from the main thread, and they ask the app in turn; on
+    /// Windows the one on the desktop is the app's own window, and is given what it shows.
+    fn draw_widget_again(&self, kind: Kind, cx: &mut App) {
+        #[cfg(target_os = "macos")]
+        cx.background_spawn(async move { crate::widgets::draw_again(kind) })
+            .detach();
+        #[cfg(target_os = "windows")]
+        if let Some(Some(told)) = self.widgets.told.get(&kind) {
+            crate::desktop_widget::show(kind, told.content.clone(), cx);
+        }
+    }
+
+    /// A widget on the Windows desktop opened (`desktop_widget`): it is followed, and given
+    /// what it shows once that is worked out.
+    #[cfg(target_os = "windows")]
+    pub fn desktop_widget_opened(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        self.widget_asked(kind, None, cx);
+    }
+
+    /// A widget on the Windows desktop closed.
+    #[cfg(target_os = "windows")]
+    pub fn desktop_widget_closed(&mut self, kind: Kind) {
+        self.widget_gone(kind);
+    }
+
+    /// A button of the Inbox widget on the Windows desktop (`widget_pressed`). The widget
+    /// has taken the conversation off its list already, and is told what the list is once
+    /// the app settles.
+    #[cfg(target_os = "windows")]
+    pub fn desktop_widget_pressed(&mut self, press: Press, link: &str, cx: &mut Context<Self>) {
+        self.widget_pressed(press, link, cx);
+        cx.notify();
+    }
+
+    /// A click in a widget on the Windows desktop: Nimbra in front, on what the link names.
+    #[cfg(target_os = "windows")]
+    pub fn open_desktop_widget_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        if link == crate::desktop_widget::GATEKEEPER_LINK {
+            self.open_gatekeeper_from_widget(cx);
+        } else {
+            self.open_inbox_link(link, cx);
+        }
+    }
+
+    /// Gatekeeper, as the sidebar opens it: every account's with All inboxes, else the
+    /// shown account's, or the first one's that has someone waiting when it has nobody. A
+    /// message being written is left alone, as `open_inbox_link` does.
+    #[cfg(target_os = "windows")]
+    fn open_gatekeeper_from_widget(&mut self, cx: &mut Context<Self>) {
+        if self.compose.is_some() {
+            return;
+        }
+        let every = self.every_mode();
+        if !every && self.waiting_from(&self.account_id).is_empty() {
+            let other = self
+                .widget_accounts()
+                .into_iter()
+                .find(|account| !self.waiting_from(&account.id).is_empty())
+                .map(|account| account.id.clone());
+            if let Some(id) = other {
+                self.show_space_of(&id, cx);
+                self.switch_account(id, cx);
+            }
+        }
+        let view = if every {
+            View::every(View::Screener)
+        } else {
+            View::Screener
+        };
+        self.select_mailbox_now(view, cx);
+    }
 }
 
 fn inbox_link(account: &str) -> String {

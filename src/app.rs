@@ -125,8 +125,8 @@ mod kept;
 // Links to an email (`nimbra://message/…`): opening one from another app, and Copy Nimbra link.
 #[path = "message_links.rs"]
 mod message_links;
-// What the Mac's desktop widgets show (`widgets`).
-#[cfg(target_os = "macos")]
+// What the desktop widgets show (`widgets` on a Mac, `desktop_widget` on Windows).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[path = "widget_content.rs"]
 mod widget_content;
 // `.eml` files opened from the file manager, and messages attached to others, each in a
@@ -323,7 +323,7 @@ mod swiping;
 #[cfg(test)]
 #[path = "templates_tests.rs"]
 mod templates_tests;
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
 #[path = "widget_content_tests.rs"]
 mod widget_content_tests;
 
@@ -1542,10 +1542,10 @@ pub struct Nimbra {
     /// Unread inbox conversations per account (for All inboxes and the Accounts list).
     account_unread: HashMap<String, u32>,
     /// When the app opened (`accounts_opening`).
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     launched: std::time::Instant,
     /// The desktop widgets that asked, and what each shows (`widget_content`).
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     widgets: widget_content::Widgets,
     /// Unread conversations in each account's own folders and labels and not in its inbox
     /// (`listing::unread_elsewhere`), the shown one's too: kept only while the Dock badge
@@ -3019,9 +3019,9 @@ impl Nimbra {
             left_views: HashMap::new(),
             switch_began: None,
             account_unread: HashMap::new(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             launched: std::time::Instant::now(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             widgets: Default::default(),
             unread_elsewhere: HashMap::new(),
             tallies_kept: HashMap::new(),

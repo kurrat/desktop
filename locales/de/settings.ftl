@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Öffne Nimbra, sieh nach neuen E-Mails oder beende Nimbra über das Symbol in der Menüleiste.
        *[other] Wenn du das Fenster schließt, läuft Nimbra im Infobereich weiter, sieht nach neuen E-Mails und benachrichtigt dich. Beenden kannst du es über das Menü des Symbols.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Posteingang auf dem Desktop
+settings-desktop-widget-detail = Die neuesten E-Mails in einem kleinen Fenster.
+settings-desktop-widget-unread = Ungelesene auf dem Desktop
+settings-desktop-widget-unread-detail = Die Anzahl ungelesener E-Mails.
+settings-desktop-widget-accounts = Konten auf dem Desktop
+settings-desktop-widget-accounts-detail = Die ungelesenen E-Mails jedes Kontos.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Aus
+settings-desktop-widget-behind = Hintergrund
+settings-desktop-widget-top = Vordergrund
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Nimbra im Hintergrund weiterlaufen lassen
 settings-tray-none-detail = Wenn du das Fenster schließt, läuft Nimbra weiter, sieht nach neuen E-Mails und benachrichtigt dich. Öffne Nimbra erneut, um das Fenster zurückzuholen, oder drücke darin { -mod }Q, um Nimbra zu beenden.

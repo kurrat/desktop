@@ -2,13 +2,13 @@
 
 use super::app_tests::{launched_with, server_with};
 use super::*;
-use crate::widgets::{Content, Kind, List, Press};
+use crate::widget_kinds::{Content, Kind, List, Press};
 use nimbra_core::testing::Fake;
 
 /// What a widget is told when it asks.
 fn told(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext, kind: Kind) -> Content {
     let (answer, content) = std::sync::mpsc::sync_channel(1);
-    nimbra.update(cx, |n, cx| n.widget_asked(kind, answer, cx));
+    nimbra.update(cx, |n, cx| n.widget_asked(kind, Some(answer), cx));
     cx.run_until_parked();
     content.try_recv().expect("the app answers")
 }
@@ -178,7 +178,7 @@ fn a_widget_asking_as_nimbra_opens_waits_for_every_account() {
         n.others.remove(&ids[1]).expect("connected")
     });
     let (answer, content) = std::sync::mpsc::sync_channel(1);
-    nimbra.update(cx, |n, cx| n.widget_asked(Kind::Accounts, answer, cx));
+    nimbra.update(cx, |n, cx| n.widget_asked(Kind::Accounts, Some(answer), cx));
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert!(content.try_recv().is_err(), "an account is missing");
@@ -197,7 +197,7 @@ fn an_account_that_never_opens_holds_no_widget_up_and_is_left_out() {
         n.others.remove(&ids[1]);
     });
     let (answer, content) = std::sync::mpsc::sync_channel(1);
-    nimbra.update(cx, |n, cx| n.widget_asked(Kind::Accounts, answer, cx));
+    nimbra.update(cx, |n, cx| n.widget_asked(Kind::Accounts, Some(answer), cx));
     for _ in 0..35 {
         cx.executor().advance_clock(accounts::OPENING_LOOK);
         cx.run_until_parked();

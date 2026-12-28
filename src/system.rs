@@ -2,8 +2,8 @@
 //! opening at login, and (on Linux) opening a link.
 
 /// The number on the Dock icon and beside the menu bar icon: nothing for zero, and at most
-/// 9999+.
-#[cfg(target_os = "macos")]
+/// 9999+. The desktop widgets write their count so too (Windows as well).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn badge_label(count: u32) -> String {
     match count {
         0 => String::new(),

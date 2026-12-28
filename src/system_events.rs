@@ -506,12 +506,15 @@ impl Nimbra {
 
     /// Reads what macOS says, for as long as the app runs.
     pub(super) fn watch_system(&mut self, cx: &mut Context<Self>) {
+        // The inbox on the desktop, if it was left on.
+        #[cfg(target_os = "windows")]
+        crate::desktop_widget::install(cx.weak_entity(), cx);
         // Quitting is decided inside AppKit's own call, so it is kept current here; and the
         // badge follows every change, whichever window is shown or none.
         cx.observe_self(|this, cx| {
             crate::quitting::set_would_lose(this.would_lose(cx));
             this.update_badge();
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             this.follow_widgets(cx);
             if !this.pending_notes.is_empty() {
                 this.retry_notifications(cx);
@@ -653,7 +656,7 @@ impl Nimbra {
                 cx.notify();
             }
             #[cfg(target_os = "macos")]
-            Event::WidgetAsked { kind, answer } => self.widget_asked(kind, answer, cx),
+            Event::WidgetAsked { kind, answer } => self.widget_asked(kind, Some(answer), cx),
             #[cfg(target_os = "macos")]
             Event::WidgetPressed {
                 press,
@@ -1190,7 +1193,7 @@ impl Nimbra {
     /// Whether either icon or a desktop widget counts unread mail: Badge counts and the
     /// Spaces on the badge apply to all of them.
     pub(super) fn counts_unread(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if self.widgets_count() {
             return true;
         }

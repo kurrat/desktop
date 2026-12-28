@@ -21,7 +21,7 @@ pub(super) fn sample_thread(index: usize) -> String {
 }
 
 /// The row `sample_thread` named.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn sample_row(thread: &str) -> Option<usize> {
     thread.strip_prefix(NOTIFIED)?.parse().ok()
 }

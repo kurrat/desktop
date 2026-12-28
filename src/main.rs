@@ -125,9 +125,13 @@ mod wallpaper;
 mod wallpaper_windows;
 mod webkeys;
 // Tests have the stand-in web view on the Mac (`webview`), and leave the real one's helpers unused.
+#[cfg(target_os = "windows")]
+mod desktop_widget;
 #[cfg_attr(all(target_os = "macos", test), allow(dead_code))]
 mod webview;
 mod when;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod widget_kinds;
 #[cfg(target_os = "macos")]
 mod widgets;
 mod window_frame;
@@ -1018,6 +1022,9 @@ fn main() {
         }
         // Quit with the main window. A menu pop-up closing must not end the app.
         cx.on_window_closed(|cx, _| {
+            // The desktop widget is no window to keep the app open for.
+            #[cfg(target_os = "windows")]
+            desktop_widget::close_if_alone(cx);
             if cx.windows().is_empty() && !tray::holds_app() {
                 cx.quit();
             }

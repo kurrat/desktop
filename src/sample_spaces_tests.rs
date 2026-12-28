@@ -436,7 +436,7 @@ fn reply_in_the_widget_answers_each_mail_it_lists_whatever_its_space() {
         deliver(&nimbra, cx, 8);
         let (answer, content) = std::sync::mpsc::sync_channel(1);
         nimbra.update(cx, |n, cx| {
-            n.widget_asked(crate::widgets::Kind::Inbox, answer, cx)
+            n.widget_asked(crate::widgets::Kind::Inbox, Some(answer), cx)
         });
         cx.run_until_parked();
         let list = content.try_recv().expect("the app answers").list;
