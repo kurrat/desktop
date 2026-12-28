@@ -17,6 +17,9 @@ widgets-gallery-accounts = Accounts
 widgets-gallery-accounts-about = De ongelezen e-mail in elk van je accounts.
 widgets-gallery-inbox = Inbox
 widgets-gallery-inbox-about = Je nieuwste e-mail, uit alle accounts.
+widgets-gallery-order = Gesprekken
+widgets-gallery-order-grouped = Per account
+widgets-gallery-order-together = Allemaal samen
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Lunch donderdag?
 widgets-gallery-sample-photos = Foto's van het weekend

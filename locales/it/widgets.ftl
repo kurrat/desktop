@@ -17,6 +17,9 @@ widgets-gallery-accounts = Account
 widgets-gallery-accounts-about = La posta da leggere in ciascuno dei tuoi account.
 widgets-gallery-inbox = Posta in arrivo
 widgets-gallery-inbox-about = La tua posta più recente, da tutti gli account.
+widgets-gallery-order = Conversazioni
+widgets-gallery-order-grouped = Per account
+widgets-gallery-order-together = Tutte insieme
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Pranzo giovedì?
 widgets-gallery-sample-photos = Foto del fine settimana

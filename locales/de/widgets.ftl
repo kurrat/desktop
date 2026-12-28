@@ -17,6 +17,9 @@ widgets-gallery-accounts = Konten
 widgets-gallery-accounts-about = Die ungelesenen E-Mails in jedem deiner Konten.
 widgets-gallery-inbox = Posteingang
 widgets-gallery-inbox-about = Deine neuesten E-Mails, aus allen Konten.
+widgets-gallery-order = Konversationen
+widgets-gallery-order-grouped = Nach Konto
+widgets-gallery-order-together = Alle zusammen
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Mittagessen am Donnerstag?
 widgets-gallery-sample-photos = Fotos vom Wochenende

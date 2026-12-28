@@ -17,6 +17,9 @@ widgets-gallery-accounts = Аккаунты
 widgets-gallery-accounts-about = Непрочитанные письма в каждом из ваших аккаунтов.
 widgets-gallery-inbox = Входящие
 widgets-gallery-inbox-about = Ваши последние письма из всех аккаунтов.
+widgets-gallery-order = Цепочки
+widgets-gallery-order-grouped = По аккаунтам
+widgets-gallery-order-together = Все вместе
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Обед в четверг?
 widgets-gallery-sample-photos = Фото с выходных

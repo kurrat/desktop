@@ -655,6 +655,15 @@ impl Nimbra {
             #[cfg(target_os = "macos")]
             Event::WidgetAsked { kind, answer } => self.widget_asked(kind, answer, cx),
             #[cfg(target_os = "macos")]
+            Event::WidgetPressed {
+                press,
+                link,
+                answer,
+            } => {
+                self.widget_pressed(press, &link, cx);
+                let _ = answer.send(());
+            }
+            #[cfg(target_os = "macos")]
             Event::WidgetGone(kind) => self.widget_gone(kind),
             Event::McpAccounts(answer) => {
                 let linked = crate::mcp::linked(
@@ -1045,14 +1054,25 @@ impl Nimbra {
             self.sync_thread(client, account, thread, change, false, cx);
             return;
         };
-        mail.account = Some(account.clone());
-        // Where the list shows it as one row with other accounts' copies, it is one here too.
+        mail.account = Some(account);
+        self.change_with_copies(&mail, change, cx);
+    }
+
+    /// Changes a conversation the open list does not show, in its own account. Where the list
+    /// shows it as one row with other accounts' copies, it is one here too.
+    pub(super) fn change_with_copies(
+        &mut self,
+        mail: &Mail,
+        change: mail::Change,
+        cx: &mut Context<Self>,
+    ) {
+        let account = self.account_of(mail).to_string();
         let copies = if self.look.deduplicate_mail {
-            self.copies_elsewhere(&mail)
+            self.copies_elsewhere(mail)
         } else {
             Vec::new()
         };
-        self.change_unlisted(&mail, &account, change, cx);
+        self.change_unlisted(mail, &account, change, cx);
         for copy in copies {
             self.change_copy(&copy, change, cx);
         }

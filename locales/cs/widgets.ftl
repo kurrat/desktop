@@ -17,6 +17,9 @@ widgets-gallery-accounts = Účty
 widgets-gallery-accounts-about = Nepřečtená pošta v každém z tvých účtů.
 widgets-gallery-inbox = Doručená pošta
 widgets-gallery-inbox-about = Tvoje nejnovější pošta ze všech účtů.
+widgets-gallery-order = Konverzace
+widgets-gallery-order-grouped = Podle účtu
+widgets-gallery-order-together = Všechny dohromady
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Oběd ve čtvrtek?
 widgets-gallery-sample-photos = Fotky z víkendu

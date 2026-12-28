@@ -2215,6 +2215,10 @@ impl Nimbra {
         self.open(index);
         self.open_selected(cx);
         self.show_list(false, cx);
+        let reply = self.reply_when_open.take();
+        if reply.is_some_and(|(of, thread)| of == account && thread == id) {
+            self.open_compose(ComposeKind::Reply, cx);
+        }
         cx.notify();
         true
     }

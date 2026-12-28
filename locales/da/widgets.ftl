@@ -21,6 +21,9 @@ widgets-gallery-accounts = Konti
 widgets-gallery-accounts-about = Den ulæste mail i hver af dine konti.
 widgets-gallery-inbox = Indbakke
 widgets-gallery-inbox-about = Din nyeste mail, fra alle konti.
+widgets-gallery-order = Samtaler
+widgets-gallery-order-grouped = Efter konto
+widgets-gallery-order-together = Alle sammen
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Frokost på torsdag?
 widgets-gallery-sample-photos = Billeder fra weekenden

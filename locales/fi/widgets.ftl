@@ -21,6 +21,9 @@ widgets-gallery-accounts = Tilit
 widgets-gallery-accounts-about = Kunkin tilisi lukemattomat viestit.
 widgets-gallery-inbox = Saapuneet
 widgets-gallery-inbox-about = Uusimmat viestisi kaikista tileistä.
+widgets-gallery-order = Keskustelut
+widgets-gallery-order-grouped = Tileittäin
+widgets-gallery-order-together = Kaikki yhdessä
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Lounas torstaina?
 widgets-gallery-sample-photos = Kuvia viikonlopulta

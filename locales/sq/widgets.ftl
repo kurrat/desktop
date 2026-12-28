@@ -21,6 +21,9 @@ widgets-gallery-accounts = Llogaritë
 widgets-gallery-accounts-about = Mesazhet e palexuara në secilën nga llogaritë tuaja.
 widgets-gallery-inbox = Kutia hyrëse
 widgets-gallery-inbox-about = Mesazhet tuaja më të reja, nga të gjitha llogaritë.
+widgets-gallery-order = Bisedat
+widgets-gallery-order-grouped = Sipas llogarisë
+widgets-gallery-order-together = Të gjitha bashkë
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Drekë të enjten?
 widgets-gallery-sample-photos = Foto nga fundjava

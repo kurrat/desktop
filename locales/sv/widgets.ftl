@@ -21,6 +21,9 @@ widgets-gallery-accounts = Konton
 widgets-gallery-accounts-about = De olästa mejlen i vart och ett av dina konton.
 widgets-gallery-inbox = Inkorg
 widgets-gallery-inbox-about = Dina senaste mejl, från alla konton.
+widgets-gallery-order = Konversationer
+widgets-gallery-order-grouped = Efter konto
+widgets-gallery-order-together = Alla tillsammans
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Lunch på torsdag?
 widgets-gallery-sample-photos = Bilder från helgen

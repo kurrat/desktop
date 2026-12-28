@@ -21,6 +21,9 @@ widgets-gallery-accounts = Contas
 widgets-gallery-accounts-about = Os e-mails não lidos em cada uma das suas contas.
 widgets-gallery-inbox = Caixa de entrada
 widgets-gallery-inbox-about = Os seus e-mails mais recentes, de todas as contas.
+widgets-gallery-order = Conversas
+widgets-gallery-order-grouped = Por conta
+widgets-gallery-order-together = Todas juntas
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Almoço na quinta?
 widgets-gallery-sample-photos = Fotos do fim de semana

@@ -17,6 +17,9 @@ widgets-gallery-accounts = Hesaplar
 widgets-gallery-accounts-about = Her bir hesabınızdaki okunmamış postalar.
 widgets-gallery-inbox = Gelen Kutusu
 widgets-gallery-inbox-about = Tüm hesaplardan en yeni postalarınız.
+widgets-gallery-order = Görüşmeler
+widgets-gallery-order-grouped = Hesaba göre
+widgets-gallery-order-together = Hepsi bir arada
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Perşembe öğle yemeği?
 widgets-gallery-sample-photos = Hafta sonundan fotoğraflar

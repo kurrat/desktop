@@ -6990,7 +6990,7 @@ fn same_email_twice(now: i64) -> [Arc<Fake>; 2] {
     servers
 }
 
-fn has_label(fake: &Fake, id: &str, label: &str) -> bool {
+pub(super) fn has_label(fake: &Fake, id: &str, label: &str) -> bool {
     fake.labels_of(id).iter().any(|l| l == label)
 }
 

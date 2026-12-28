@@ -21,6 +21,9 @@ widgets-gallery-accounts = Λογαριασμοί
 widgets-gallery-accounts-about = Τα μη αναγνωσμένα μηνύματα σε κάθε λογαριασμό σας.
 widgets-gallery-inbox = Εισερχόμενα
 widgets-gallery-inbox-about = Τα πιο πρόσφατα μηνύματά σας, από όλους τους λογαριασμούς.
+widgets-gallery-order = Συζητήσεις
+widgets-gallery-order-grouped = Ανά λογαριασμό
+widgets-gallery-order-together = Όλες μαζί
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Γεύμα την Πέμπτη;
 widgets-gallery-sample-photos = Φωτογραφίες από το Σαββατοκύριακο

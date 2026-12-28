@@ -17,6 +17,9 @@ widgets-gallery-accounts = 帳號
 widgets-gallery-accounts-about = 每個帳號中的未讀郵件。
 widgets-gallery-inbox = 收件匣
 widgets-gallery-inbox-about = 所有帳號中的最新郵件。
+widgets-gallery-order = 對話
+widgets-gallery-order-grouped = 依帳號
+widgets-gallery-order-together = 全部一起
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = 週四一起吃午餐？
 widgets-gallery-sample-photos = 週末的照片

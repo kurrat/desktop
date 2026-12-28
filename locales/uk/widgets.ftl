@@ -17,6 +17,9 @@ widgets-gallery-accounts = Облікові записи
 widgets-gallery-accounts-about = Непрочитані листи в кожному з ваших облікових записів.
 widgets-gallery-inbox = Вхідні
 widgets-gallery-inbox-about = Ваші найновіші листи з усіх облікових записів.
+widgets-gallery-order = Розмови
+widgets-gallery-order-grouped = За обліковим записом
+widgets-gallery-order-together = Усі разом
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Обід у четвер?
 widgets-gallery-sample-photos = Фото з вихідних

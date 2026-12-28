@@ -6,6 +6,10 @@
 //! a socket only Nimbra's own widgets are answered on (`mcp::peer::signed_as`), draws the
 //! answer and ends. Nimbra writes no mail to a file for them.
 //!
+//! The Inbox widget has buttons too: macOS starts the same program for a press, which tells
+//! the app over the same socket. The app only acts on a conversation it had that widget show
+//! (`Nimbra::widget_pressed`).
+//!
 //! Until a widget asks, nothing is worked out for them: with none on the desktop they cost
 //! nothing. Once one has, the app compares what it would be told now with what it was told
 //! last, and asks macOS to draw it again when they differ (`Nimbra::follow_widgets`), until
@@ -29,6 +33,9 @@ const SOCKET: &str = "widget.sock";
 /// How long a widget is given to say which it is, and the app to work out its answer.
 /// macOS gives a widget a few seconds in all.
 const PATIENCE: Duration = Duration::from_secs(4);
+
+/// The longest line a widget says: a button, and the link of a conversation.
+const LINE: u64 = 4096;
 
 /// Which widget asks: its `kind` in `macos/Widgets`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -54,6 +61,41 @@ impl Kind {
     }
 }
 
+/// A button of the Inbox widget, by the word it says in `macos/Widgets`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Done,
+    /// Takes back the last one, for as long as the widget offers it.
+    Undo,
+}
+
+impl Press {
+    fn named(name: &str) -> Option<Press> {
+        match name {
+            "done" => Some(Press::Done),
+            "undo" => Some(Press::Undo),
+            _ => None,
+        }
+    }
+}
+
+/// What a widget says, a line: which it is, to be told what to show, or the button pressed
+/// and its conversation's link.
+#[derive(Clone, Debug, PartialEq)]
+enum Said {
+    Show(Kind),
+    Pressed(Press, String),
+}
+
+impl Said {
+    fn read(line: &str) -> Option<Said> {
+        match line.split_once(' ') {
+            None => Kind::named(line).map(Said::Show),
+            Some((press, link)) => Some(Said::Pressed(Press::named(press)?, link.to_string())),
+        }
+    }
+}
+
 /// What a widget draws, in the app's language. Each is told only what it shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Content {
@@ -63,16 +105,65 @@ pub struct Content {
     /// What the number counts ("Unread"), or the number in words ("12 unread").
     pub caption: String,
     pub accounts: Vec<Account>,
-    pub conversations: Vec<Conversation>,
+    /// The Inbox widget's conversations.
+    pub list: List,
+    /// The button pressed last there, for as long as Undo takes it back.
+    pub pressed: Option<Pressed>,
     /// What is said in place of no conversations.
     pub empty: String,
     /// What a screen reader says of an unread one.
     pub unread: String,
+    /// What its buttons are called.
+    pub done: String,
+    pub reply: String,
+    pub undo: String,
+}
+
+impl Content {
+    /// What the widget comes to show by itself: Undo going is no reason to have it drawn again.
+    pub fn settled(&self) -> Content {
+        Content {
+            pressed: None,
+            ..self.clone()
+        }
+    }
+}
+
+/// The conversations of the Inbox widget, for either of its sizes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct List {
+    /// The newest of every account.
+    pub conversations: Vec<Conversation>,
+    /// With several accounts, what a large widget shows instead unless told to have them all
+    /// together: each under its account.
+    pub groups: Vec<Group>,
+    /// The accounts with unread mail there was no room for in `groups`.
+    pub rest: Vec<Account>,
+}
+
+/// What a button did to a conversation, which has left the list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Pressed {
+    pub said: String,
+    pub sender: String,
+    pub link: String,
+    /// In how many milliseconds Undo goes.
+    pub after: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Group {
+    pub account: Account,
+    pub conversations: Vec<Conversation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Account {
     pub name: String,
+    /// A name with room in a small widget, and the letter that tells the account where macOS
+    /// draws every colour the same (`widget_content::short_names`).
+    pub short: String,
+    pub letter: String,
     pub count: String,
     pub unread: bool,
     /// `#rrggbb`.
@@ -86,9 +177,16 @@ pub struct Conversation {
     pub subject: String,
     pub time: String,
     pub unread: bool,
-    /// Its account's colour (`#rrggbb`), with several accounts.
-    pub color: Option<String>,
+    /// The sender's initials, and the two colours behind them (`#rrggbb`).
+    pub initials: String,
+    pub tone: [String; 2],
     pub link: String,
+    /// Opens it with a reply to write.
+    pub reply: String,
+    /// Whether its buttons do something.
+    pub acts: bool,
+    /// The account it is in, with several.
+    pub account: Option<Account>,
 }
 
 /// Answers the widgets for as long as the app runs, and has the ones on the desktop drawn
@@ -124,7 +222,7 @@ pub fn start() {
                 eprintln!("nimbra: refused a program that is not Nimbra's widgets");
                 continue;
             }
-            std::thread::spawn(move || answer(stream, ask_the_app));
+            std::thread::spawn(move || answer(stream, ask_the_app, tell_the_app));
         }
     });
 }
@@ -150,12 +248,35 @@ fn ask_the_app(kind: Kind, answer: SyncSender<Content>) {
     integration::post(Event::WidgetAsked { kind, answer });
 }
 
-/// Reads which widget is on the other end, a line, and writes what it shows, as JSON.
-fn answer(mut stream: UnixStream, ask: impl FnOnce(Kind, SyncSender<Content>)) {
+/// Has the main thread do what a button says (`Nimbra::widget_pressed`).
+fn tell_the_app(press: Press, link: String, answer: SyncSender<()>) {
+    integration::post(Event::WidgetPressed {
+        press,
+        link,
+        answer,
+    });
+}
+
+/// Reads which widget is on the other end, a line, and writes what it shows, as JSON. For a
+/// button, an empty object once the app has taken it: macOS then draws the widget again.
+fn answer(
+    mut stream: UnixStream,
+    ask: impl FnOnce(Kind, SyncSender<Content>),
+    tell: impl FnOnce(Press, String, SyncSender<()>),
+) {
     let _ = stream.set_read_timeout(Some(PATIENCE));
     let _ = stream.set_write_timeout(Some(PATIENCE));
-    let Some(kind) = asked(&mut stream) else {
-        return;
+    let kind = match said(&mut stream) {
+        Some(Said::Show(kind)) => kind,
+        Some(Said::Pressed(press, link)) => {
+            let (sender, taken) = sync_channel(1);
+            tell(press, link, sender);
+            if taken.recv_timeout(PATIENCE).is_ok() {
+                let _ = stream.write_all(b"{}");
+            }
+            return;
+        }
+        None => return,
     };
     let (sender, content) = sync_channel(1);
     ask(kind, sender);
@@ -166,12 +287,12 @@ fn answer(mut stream: UnixStream, ask: impl FnOnce(Kind, SyncSender<Content>)) {
     }
 }
 
-fn asked(stream: &mut impl Read) -> Option<Kind> {
+fn said(stream: &mut impl Read) -> Option<Said> {
     let mut line = Vec::new();
-    BufReader::new(stream.take(16))
+    BufReader::new(stream.take(LINE))
         .read_until(b'\n', &mut line)
         .ok()?;
-    Kind::named(std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?)
+    Said::read(std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?)
 }
 
 /// Asks macOS to draw the widgets of this kind again: it starts them, and they ask the app.
@@ -222,12 +343,16 @@ mod tests {
         let (app, mut widget) = UnixStream::pair().expect("a pair of sockets");
         widget.write_all(line.as_bytes()).unwrap();
         widget.shutdown(std::net::Shutdown::Write).unwrap();
-        answer(app, |kind, sender| {
+        let show = |kind: Kind, sender: SyncSender<Content>| {
             let content = Content {
                 title: kind.name().into(),
                 ..Content::default()
             };
             sender.send(content).unwrap();
+        };
+        answer(app, show, |press, link, taken| {
+            assert_eq!((press, link.as_str()), (Press::Done, "nimbra://inbox/a"));
+            taken.send(()).unwrap();
         });
         let mut json = String::new();
         widget.read_to_string(&mut json).unwrap();
@@ -245,8 +370,21 @@ mod tests {
 
     #[test]
     fn anything_else_is_told_nothing() {
-        for line in ["", "\n", "inbox", "mail\n", "inbox please, all of it\n"] {
+        for line in [
+            "",
+            "\n",
+            "inbox",
+            "mail\n",
+            "inbox please, all of it\n",
+            "trash nimbra://inbox/a\n",
+            "done nimbra://inbox/a",
+        ] {
             assert_eq!(told(line), "", "{line:?}");
         }
+    }
+
+    #[test]
+    fn a_button_is_answered_once_the_app_has_taken_it() {
+        assert_eq!(told("done nimbra://inbox/a\n"), "{}");
     }
 }

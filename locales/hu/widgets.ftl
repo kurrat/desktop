@@ -17,6 +17,9 @@ widgets-gallery-accounts = Fiókok
 widgets-gallery-accounts-about = Az olvasatlan levelek fiókonként.
 widgets-gallery-inbox = Bejövő
 widgets-gallery-inbox-about = A legújabb levelek az összes fiókból.
+widgets-gallery-order = Beszélgetések
+widgets-gallery-order-grouped = Fiókonként
+widgets-gallery-order-together = Mind együtt
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Ebéd csütörtökön?
 widgets-gallery-sample-photos = Fotók a hétvégéről

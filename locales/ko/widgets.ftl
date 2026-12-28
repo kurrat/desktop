@@ -17,6 +17,9 @@ widgets-gallery-accounts = 계정
 widgets-gallery-accounts-about = 계정별로 읽지 않은 메일을 표시합니다.
 widgets-gallery-inbox = 받은 편지함
 widgets-gallery-inbox-about = 모든 계정의 최신 메일을 표시합니다.
+widgets-gallery-order = 대화
+widgets-gallery-order-grouped = 계정별
+widgets-gallery-order-together = 모두 함께
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = 목요일에 점심 어때요?
 widgets-gallery-sample-photos = 주말 사진

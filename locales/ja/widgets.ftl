@@ -17,6 +17,9 @@ widgets-gallery-accounts = アカウント
 widgets-gallery-accounts-about = アカウントごとの未読メールを表示します。
 widgets-gallery-inbox = 受信ボックス
 widgets-gallery-inbox-about = すべてのアカウントの新着メールを表示します。
+widgets-gallery-order = 会話
+widgets-gallery-order-grouped = アカウント別
+widgets-gallery-order-together = すべてまとめて
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = 木曜日にランチはどう？
 widgets-gallery-sample-photos = 週末の写真

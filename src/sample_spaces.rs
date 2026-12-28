@@ -20,6 +20,12 @@ pub(super) fn sample_thread(index: usize) -> String {
     format!("{NOTIFIED}{index}")
 }
 
+/// The row `sample_thread` named.
+#[cfg(target_os = "macos")]
+pub(super) fn sample_row(thread: &str) -> Option<usize> {
+    thread.strip_prefix(NOTIFIED)?.parse().ok()
+}
+
 /// The sample's arrivals: the next one's place in the schedule and when it is due.
 pub(super) struct Arrivals {
     next: usize,
@@ -362,6 +368,10 @@ impl Nimbra {
             self.open(index);
             self.open_selected(cx);
             self.show_list(false, cx);
+            let reply = self.reply_when_open.take();
+            if reply.is_some_and(|(of, wanted)| of == account && wanted == thread) {
+                self.open_compose(ComposeKind::Reply, cx);
+            }
         }
         cx.notify();
         true

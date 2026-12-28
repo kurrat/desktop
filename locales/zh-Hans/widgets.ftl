@@ -17,6 +17,9 @@ widgets-gallery-accounts = 账户
 widgets-gallery-accounts-about = 每个账户中的未读邮件。
 widgets-gallery-inbox = 收件箱
 widgets-gallery-inbox-about = 所有账户中的最新邮件。
+widgets-gallery-order = 对话
+widgets-gallery-order-grouped = 按账户
+widgets-gallery-order-together = 全部一起
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = 周四一起吃午饭？
 widgets-gallery-sample-photos = 周末的照片

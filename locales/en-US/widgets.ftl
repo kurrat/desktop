@@ -17,6 +17,10 @@ widgets-gallery-accounts = Accounts
 widgets-gallery-accounts-about = The unread mail in each of your accounts.
 widgets-gallery-inbox = Inbox
 widgets-gallery-inbox-about = Your newest mail, from every account.
+# The choice a large Inbox widget offers in its Edit Widget panel: "Conversations: By account".
+widgets-gallery-order = Conversations
+widgets-gallery-order-grouped = By account
+widgets-gallery-order-together = All together
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Lunch on Thursday?
 widgets-gallery-sample-photos = Photos from the weekend

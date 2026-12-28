@@ -17,6 +17,9 @@ widgets-gallery-accounts = Conturi
 widgets-gallery-accounts-about = E-mailurile necitite din fiecare cont.
 widgets-gallery-inbox = Inbox
 widgets-gallery-inbox-about = Cele mai noi e-mailuri, din toate conturile.
+widgets-gallery-order = Conversații
+widgets-gallery-order-grouped = După cont
+widgets-gallery-order-together = Toate împreună
 # Subjects of made-up emails, shown in the gallery's pictures.
 widgets-gallery-sample-lunch = Prânz joi?
 widgets-gallery-sample-photos = Poze din weekend

@@ -426,3 +426,27 @@ fn without_its_spaces_the_sample_is_as_before_and_nothing_arrives() {
     assert_eq!(nimbra.read_with(cx, |n, _| n.mails.len()), before);
     assert!(told().is_empty());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn reply_in_the_widget_answers_each_mail_it_lists_whatever_its_space() {
+    for row in 0..6 {
+        let mut app = gpui::TestAppContext::single();
+        let (_one, nimbra, cx, _) = sample(&mut app);
+        deliver(&nimbra, cx, 8);
+        let (answer, content) = std::sync::mpsc::sync_channel(1);
+        nimbra.update(cx, |n, cx| {
+            n.widget_asked(crate::widgets::Kind::Inbox, answer, cx)
+        });
+        cx.run_until_parked();
+        let list = content.try_recv().expect("the app answers").list;
+        let asked = &list.conversations[row];
+        nimbra.update(cx, |n, cx| n.open_inbox_link(&asked.reply, cx));
+        cx.run_until_parked();
+        nimbra.read_with(cx, |n, _| {
+            let composer = n.compose.as_ref().expect("a reply is begun");
+            assert!(composer.answered.is_some(), "{}", asked.reply);
+            assert_eq!(n.mails[n.selected].subject, asked.subject);
+        });
+    }
+}

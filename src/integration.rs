@@ -72,6 +72,14 @@ pub enum Event {
         kind: crate::widgets::Kind,
         answer: std::sync::mpsc::SyncSender<crate::widgets::Content>,
     },
+    /// A button of the Inbox widget was pressed, on the conversation `link` opens. `answer`
+    /// is told once the widget can be drawn again.
+    #[cfg(target_os = "macos")]
+    WidgetPressed {
+        press: crate::widgets::Press,
+        link: String,
+        answer: std::sync::mpsc::SyncSender<()>,
+    },
     /// The last desktop widget of this kind was taken away.
     #[cfg(target_os = "macos")]
     WidgetGone(crate::widgets::Kind),

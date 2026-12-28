@@ -2,7 +2,7 @@
 
 use super::app_tests::{launched_with, server_with};
 use super::*;
-use crate::widgets::{Content, Kind};
+use crate::widgets::{Content, Kind, List, Press};
 use nimbra_core::testing::Fake;
 
 /// What a widget is told when it asks.
@@ -40,6 +40,7 @@ fn the_inbox_widget_lists_every_accounts_newest_mail_with_links_to_it() {
     let (_one, ids, nimbra, cx) = launched_with(&mut app, &two_accounts());
     let content = told(&nimbra, cx, Kind::Inbox);
     let links: Vec<&str> = content
+        .list
         .conversations
         .iter()
         .map(|c| c.link.as_str())
@@ -52,9 +53,7 @@ fn the_inbox_widget_lists_every_accounts_newest_mail_with_links_to_it() {
             format!("nimbra://inbox/{work}?thread=w1"),
         ]
     );
-    assert!(content.conversations[0].unread);
-    let colors: Vec<_> = content.conversations.iter().map(|c| &c.color).collect();
-    assert!(colors[0].is_some() && colors[0] != colors[1], "{colors:?}");
+    assert!(content.list.conversations[0].unread);
     assert!(content.accounts.is_empty(), "only what it shows");
 }
 
@@ -76,7 +75,7 @@ fn the_widgets_count_what_the_badge_counts() {
     let accounts = drawn(&nimbra, cx, Kind::Accounts).accounts;
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].name, "me@work.example");
-    let left = told(&nimbra, cx, Kind::Inbox).conversations;
+    let left = told(&nimbra, cx, Kind::Inbox).list.conversations;
     assert!(left.iter().all(|c| !c.link.contains("h1")), "{left:?}");
 }
 
@@ -91,7 +90,13 @@ fn a_widget_follows_what_is_done_in_the_app_once_it_has_asked() {
         assert!(!n.widgets.followed, "so none is looked at");
     });
     let before = told(&nimbra, cx, Kind::Inbox);
-    assert!(before.conversations.iter().any(|c| c.link.contains("w1")));
+    assert!(
+        before
+            .list
+            .conversations
+            .iter()
+            .any(|c| c.link.contains("w1"))
+    );
     nimbra.update(cx, |n, cx| {
         let account = n.account_id.clone();
         let row = n.row_of("w1", &account).expect("listed");
@@ -99,7 +104,11 @@ fn a_widget_follows_what_is_done_in_the_app_once_it_has_asked() {
     });
     let after = drawn(&nimbra, cx, Kind::Inbox);
     assert!(
-        after.conversations.iter().all(|c| !c.link.contains("w1")),
+        after
+            .list
+            .conversations
+            .iter()
+            .all(|c| !c.link.contains("w1")),
         "{after:?}"
     );
 }
@@ -211,7 +220,7 @@ fn mail_from_blocked_senders_hides_none_that_follows_it() {
     }
     fake.add(Fake::thread("w1", &["INBOX"], now - 60_000));
     let (_one, _, nimbra, cx) = launched_with(&mut app, &[fake]);
-    let first = told(&nimbra, cx, Kind::Inbox).conversations;
+    let first = told(&nimbra, cx, Kind::Inbox).list.conversations;
     assert!(
         first.iter().all(|c| c.link.contains("thread=ad")),
         "{first:?}"
@@ -220,7 +229,7 @@ fn mail_from_blocked_senders_hides_none_that_follows_it() {
         let store = n.store.clone().expect("open");
         assert!(crate::blocking::set(&store, "ads@spam.example", true).unwrap());
     });
-    let left = told(&nimbra, cx, Kind::Inbox).conversations;
+    let left = told(&nimbra, cx, Kind::Inbox).list.conversations;
     assert!(left[0].link.contains("w1"), "{left:?}");
     assert!(
         left.iter().all(|c| !c.link.contains("thread=ad")),
@@ -273,7 +282,7 @@ fn a_click_on_a_conversation_opens_it_whichever_account_it_is_in() {
     let now = chrono::Utc::now().timestamp_millis();
     accounts[1].add(Fake::thread(odd, &["INBOX"], now));
     let (_one, _, nimbra, cx) = launched_with(&mut app, &accounts);
-    let conversations = told(&nimbra, cx, Kind::Inbox).conversations;
+    let conversations = told(&nimbra, cx, Kind::Inbox).list.conversations;
     for (row, thread) in [(0, odd), (2, "w1"), (1, "h1")] {
         let link = &conversations[row].link;
         assert!(nimbra.update(cx, |n, cx| n.open_inbox_link(link, cx)));
@@ -287,7 +296,7 @@ fn a_click_that_opens_nimbra_opens_the_conversation_once_its_account_is_there() 
     for thread in ["w1", "h1"] {
         let mut app = gpui::TestAppContext::single();
         let (one, ids, nimbra, cx) = launched_with(&mut app, &two_accounts());
-        let conversations = told(&nimbra, cx, Kind::Inbox).conversations;
+        let conversations = told(&nimbra, cx, Kind::Inbox).list.conversations;
         let clicked = conversations.iter().find(|c| c.link.ends_with(thread));
         let link = clicked.expect("listed").link.clone();
         // Closed, then opened by the click: nothing is connected or listed yet.
@@ -320,4 +329,345 @@ fn a_link_to_an_inbox_in_another_space_goes_there_first() {
         assert_eq!(n.account_id, ids[2]);
         assert!(n.mailbox == View::Inbox);
     });
+}
+
+/// Whether the conversation is in its account's inbox on the server.
+fn in_inbox(fake: &Fake, thread: &str) -> bool {
+    super::app_tests::has_label(fake, thread, "INBOX")
+}
+
+fn press(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext, press: Press, link: &str) {
+    nimbra.update(cx, |n, cx| n.widget_pressed(press, link, cx));
+    cx.run_until_parked();
+}
+
+/// Both accounts' unread mail, as counted once each has been looked at.
+fn counted(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext, ids: &[String]) {
+    nimbra.update(cx, |n, _| {
+        for id in ids {
+            n.account_unread
+                .insert(id.clone(), n.inbox_unread_of(id).max(1));
+        }
+    });
+}
+
+/// What a large widget shows: each account with its conversations.
+fn grouped(list: &List) -> Vec<(String, Vec<String>)> {
+    let thread = |link: &str| link.split("thread=").last().unwrap_or_default().to_string();
+    let groups = list.groups.iter();
+    groups
+        .map(|group| {
+            let rows = group.conversations.iter();
+            let rows = rows.map(|row| thread(&row.link)).collect();
+            (group.account.short.clone(), rows)
+        })
+        .collect()
+}
+
+/// Long enough for a button to be carried out.
+fn wait(cx: &mut gpui::VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_secs(9));
+    cx.run_until_parked();
+}
+
+#[test]
+fn done_in_the_widget_takes_the_conversation_off_then_archives_it_in_the_conversations_own_account()
+{
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &servers);
+    counted(&nimbra, cx, &ids);
+    let before = told(&nimbra, cx, Kind::Inbox);
+    let count = told(&nimbra, cx, Kind::Unread).count;
+    // Both the account shown and the other one.
+    for (fake, thread) in [(&servers[0], "w1"), (&servers[1], "h1")] {
+        let of = |c: &Content| {
+            let row = c
+                .list
+                .conversations
+                .iter()
+                .find(|c| c.link.ends_with(thread));
+            row.cloned()
+        };
+        let link = of(&before).expect("listed").link;
+        press(&nimbra, cx, Press::Done, &link);
+        let content = told(&nimbra, cx, Kind::Inbox);
+        assert!(of(&content).is_none(), "gone at once");
+        let pressed = content.pressed.expect("to undo");
+        assert_eq!(
+            (pressed.said.as_str(), pressed.link),
+            (&*t!("reading-done"), link)
+        );
+        assert!(in_inbox(fake, thread), "nothing is done yet");
+        wait(cx);
+        assert!(!in_inbox(fake, thread), "{thread}");
+        assert!(of(&told(&nimbra, cx, Kind::Inbox)).is_none());
+    }
+    let after = told(&nimbra, cx, Kind::Unread).count;
+    assert_eq!(
+        after.parse::<u32>().unwrap() + 2,
+        count.parse::<u32>().unwrap()
+    );
+}
+
+#[test]
+fn the_counts_go_down_as_a_button_is_pressed_and_undo_brings_all_back() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &servers);
+    counted(&nimbra, cx, &ids);
+    let before = told(&nimbra, cx, Kind::Inbox);
+    let count = told(&nimbra, cx, Kind::Unread).count;
+    let link = before.list.conversations[0].link.clone();
+    press(&nimbra, cx, Press::Done, &link);
+    assert_ne!(told(&nimbra, cx, Kind::Unread).count, count);
+    press(&nimbra, cx, Press::Undo, &link);
+    assert_eq!(told(&nimbra, cx, Kind::Unread).count, count);
+    assert_eq!(told(&nimbra, cx, Kind::Inbox), before);
+    wait(cx);
+    assert!(in_inbox(&servers[1], "h1"));
+}
+
+#[test]
+fn reply_in_the_widget_opens_the_conversation_with_a_reply_begun() {
+    for (row, thread) in [(0, "h1"), (1, "w1")] {
+        let mut app = gpui::TestAppContext::single();
+        let (_one, _, nimbra, cx) = launched_with(&mut app, &two_accounts());
+        let rows = told(&nimbra, cx, Kind::Inbox).list.conversations;
+        assert!(nimbra.update(cx, |n, cx| n.open_inbox_link(&rows[row].reply, cx)));
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(open_thread(&nimbra, cx).as_deref(), Some(thread));
+        let answers = |n: &Nimbra| {
+            let composer = n.compose.as_ref()?;
+            composer.answered.as_ref()?.thread.clone()
+        };
+        let answered = nimbra.read_with(cx, |n, _| answers(n));
+        assert_eq!(answered.as_deref(), Some(thread));
+        // The mail beside the reply being written is not opened over it.
+        let other = &rows[1 - row].reply;
+        assert!(nimbra.update(cx, |n, cx| n.open_inbox_link(other, cx)));
+        cx.run_until_parked();
+        let still = nimbra.read_with(cx, |n, _| answers(n));
+        assert_eq!(still.as_deref(), Some(thread));
+        assert!(nimbra.read_with(cx, |n, _| n.reply_when_open.is_none()));
+    }
+}
+
+#[test]
+fn a_button_does_nothing_to_a_conversation_the_widget_was_not_told() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &servers);
+    let link = format!("nimbra://inbox/{}?thread=w1", ids[0]);
+    press(&nimbra, cx, Press::Done, &link);
+    told(&nimbra, cx, Kind::Inbox);
+    let elsewhere = format!("nimbra://inbox/{}?thread=w1", ids[1]);
+    for link in [elsewhere.as_str(), "nimbra://inbox", "https://example.com"] {
+        press(&nimbra, cx, Press::Done, link);
+    }
+    wait(cx);
+    assert!(in_inbox(&servers[0], "w1"));
+}
+
+#[test]
+fn a_button_still_held_is_carried_out_as_nimbra_quits() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &servers);
+    let link = told(&nimbra, cx, Kind::Inbox).list.conversations[0]
+        .link
+        .clone();
+    press(&nimbra, cx, Press::Done, &link);
+    nimbra.update(cx, |n, cx| n.carry_out_presses(cx));
+    cx.run_until_parked();
+    assert!(!in_inbox(&servers[1], "h1"));
+}
+
+#[test]
+fn undo_going_by_itself_has_nothing_drawn_again() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &two_accounts());
+    counted(&nimbra, cx, &ids);
+    let link = told(&nimbra, cx, Kind::Inbox).list.conversations[0]
+        .link
+        .clone();
+    press(&nimbra, cx, Press::Done, &link);
+    let pressed = told(&nimbra, cx, Kind::Inbox);
+    assert!(pressed.pressed.is_some());
+    wait(cx);
+    // What the widget was told last is still the answer to the press.
+    assert_eq!(drawn(&nimbra, cx, Kind::Inbox), pressed);
+}
+
+#[test]
+fn another_button_has_the_one_before_done_at_once_and_undo_is_for_the_last() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &servers);
+    let rows = told(&nimbra, cx, Kind::Inbox).list.conversations;
+    let [home, work] = [&rows[0].link, &rows[1].link];
+    press(&nimbra, cx, Press::Done, home);
+    press(&nimbra, cx, Press::Done, work);
+    assert!(!in_inbox(&servers[1], "h1"), "without waiting");
+    // Too late for the first, and in time for the second.
+    press(&nimbra, cx, Press::Undo, home);
+    press(&nimbra, cx, Press::Undo, work);
+    let left = told(&nimbra, cx, Kind::Inbox);
+    assert!(left.pressed.is_none());
+    wait(cx);
+    assert!(!in_inbox(&servers[1], "h1"));
+    assert!(in_inbox(&servers[0], "w1"));
+}
+
+#[test]
+fn accounts_have_names_short_enough_for_a_small_widget() {
+    let names = |emails: &[&str]| {
+        let accounts: Vec<(&str, &str)> = emails.iter().map(|email| (*email, *email)).collect();
+        let names = super::widget_content::short_names(&accounts);
+        let joined = names.into_iter().map(|(name, l)| format!("{l} {name}"));
+        joined.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&[
+            "ana@gmail.com",
+            "ana@icloud.com",
+            "ana@northwind.co.uk",
+            "press@northwind.co.uk"
+        ]),
+        [
+            "G Gmail",
+            "I iCloud",
+            "A ana@northwind",
+            "P press@northwind"
+        ]
+    );
+    assert_eq!(
+        names(&["ana@gmail.com", "alex@gmail.com"]),
+        ["A ana@gmail", "A alex@gmail"]
+    );
+    assert_eq!(
+        names(&["ana@one.example", "ana@mail.one.example"]),
+        ["A ana@one.example", "A ana@mail.one.example"]
+    );
+    // The user's own name for one.
+    let named = super::widget_content::short_names(&[("Work", "ana@gmail.com")]);
+    assert_eq!(named, [("Work".to_string(), "W".to_string())]);
+}
+
+#[test]
+fn a_large_inbox_widget_has_each_conversation_under_its_account() {
+    let mut app = gpui::TestAppContext::single();
+    let names = ["a", "b", "c", "d"];
+    let servers = names.map(|name| {
+        let fake = server_with(&format!("me@{name}.example"), &format!("{name}0"));
+        let now = chrono::Utc::now().timestamp_millis();
+        let nth = names.iter().position(|other| *other == name).unwrap() as i64;
+        for i in 1..=4 {
+            let at = now - nth * 1_000 - i * 60_000;
+            fake.add(Fake::thread(
+                &format!("{name}{i}"),
+                &["INBOX", "UNREAD"],
+                at,
+            ));
+        }
+        fake
+    });
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &servers);
+    counted(&nimbra, cx, &ids);
+    let list = told(&nimbra, cx, Kind::Inbox).list;
+    let newest = list.conversations.iter();
+    let newest: Vec<_> = newest
+        .map(|row| row.account.as_ref().expect("several").short.as_str())
+        .collect();
+    assert_eq!(
+        newest,
+        ["A", "B", "C", "D", "A", "B"],
+        "together, each names its account"
+    );
+    let rows = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
+    // The newest account first, and the one there is no room for only counted.
+    assert_eq!(
+        grouped(&list),
+        [
+            ("A".to_string(), rows(&["a1", "a2"])),
+            ("B".to_string(), rows(&["b1", "b2"])),
+            ("C".to_string(), rows(&["c1"])),
+        ]
+    );
+    let rest: Vec<_> = list.rest.iter().map(|a| a.short.as_str()).collect();
+    assert_eq!(rest, ["D"]);
+    // The account's next one takes the place of one that is done.
+    let link = list.groups[1].conversations[1].link.clone();
+    press(&nimbra, cx, Press::Done, &link);
+    let pressed = told(&nimbra, cx, Kind::Inbox).list;
+    assert_eq!(grouped(&pressed)[1], ("B".to_string(), rows(&["b1", "b3"])));
+    wait(cx);
+    assert!(!in_inbox(&servers[1], "b2"));
+}
+
+#[test]
+fn an_account_with_little_mail_leaves_its_room_to_the_others() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let now = chrono::Utc::now().timestamp_millis();
+    for i in 2..9 {
+        servers[0].add(Fake::thread(&format!("w{i}"), &["INBOX"], now - i * 1_000));
+    }
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &servers);
+    let list = told(&nimbra, cx, Kind::Inbox).list;
+    let sizes: Vec<_> = grouped(&list).iter().map(|(_, rows)| rows.len()).collect();
+    assert_eq!(sizes, [5, 1]);
+    assert!(list.rest.is_empty());
+}
+
+#[test]
+fn a_single_account_is_not_named_in_the_inbox_widget() {
+    let mut app = gpui::TestAppContext::single();
+    let fake = server_with("me@work.example", "w0");
+    let now = chrono::Utc::now().timestamp_millis();
+    fake.add(Fake::thread("w1", &["INBOX"], now));
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &[fake]);
+    let list = told(&nimbra, cx, Kind::Inbox).list;
+    assert!(list.groups.is_empty() && !list.conversations.is_empty());
+    assert!(list.conversations.iter().all(|row| row.account.is_none()));
+}
+
+#[test]
+fn an_account_keeps_its_place_as_its_mail_is_done_until_new_mail_comes() {
+    let mut app = gpui::TestAppContext::single();
+    let servers = two_accounts();
+    let now = chrono::Utc::now().timestamp_millis();
+    servers[1].add(Fake::thread("h2", &["INBOX"], now - 90_000));
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &servers);
+    let order = |content: &Content| -> Vec<String> {
+        grouped(&content.list)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    let before = told(&nimbra, cx, Kind::Inbox);
+    assert_eq!(order(&before), ["Home", "Work"]);
+    // The newest of all is done: Work now has the newest one left.
+    press(
+        &nimbra,
+        cx,
+        Press::Done,
+        &before.list.groups[0].conversations[0].link,
+    );
+    assert_eq!(order(&told(&nimbra, cx, Kind::Inbox)), ["Home", "Work"]);
+    wait(cx);
+    assert_eq!(order(&told(&nimbra, cx, Kind::Inbox)), ["Home", "Work"]);
+    // Mail that comes puts its account first.
+    nimbra.update(cx, |n, _| {
+        let work = n
+            .widgets
+            .rows
+            .iter()
+            .find(|m| m.id.as_deref() == Some("w1"));
+        let mut new = work.expect("listed").clone();
+        new.timestamp_ms = now + 60_000;
+        n.widgets.listed(vec![new]);
+    });
+    assert_eq!(order(&told(&nimbra, cx, Kind::Inbox)), ["Work", "Home"]);
 }

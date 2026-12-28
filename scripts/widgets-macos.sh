@@ -13,9 +13,14 @@ trap 'rm -rf "$SCRATCH"' EXIT
 
 mkdir -p "$WIDGETS/Contents/MacOS" "$WIDGETS/Contents/Resources" "$(dirname "$LIBRARY")"
 # Widgets on the desktop came with macOS 14; an older Mac runs Nimbra without them.
+# What the compiler notes of the widgets' buttons and choices (App Intents), which macOS reads
+# from the bundle: Xcode does this for a project of its own.
+echo '["AppIntent", "WidgetConfigurationIntent", "AppEnum"]' > "$SCRATCH/protocols.json"
 BUILDS=()
 for ARCH in arm64 x86_64; do
-  xcrun swiftc -O -warnings-as-errors -target "$ARCH-apple-macos14.0" \
+  xcrun swiftc -O -wmo -warnings-as-errors -target "$ARCH-apple-macos14.0" \
+    -emit-const-values-path "$SCRATCH/widgets-$ARCH.swiftconstvalues" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$SCRATCH/protocols.json" \
     -module-name NimbraWidgets -parse-as-library -application-extension \
     -Xlinker -e -Xlinker _NSExtensionMain \
     -o "$SCRATCH/widgets-$ARCH" macos/Widgets/Widgets.swift &
@@ -30,6 +35,20 @@ done
 for BUILD in "${BUILDS[@]}"; do wait "$BUILD"; done
 lipo -create -output "$WIDGETS/Contents/MacOS/NimbraWidgets" "$SCRATCH"/widgets-*
 lipo -create -output "$LIBRARY" "$SCRATCH"/reload-*
+echo "$PWD/macos/Widgets/Widgets.swift" > "$SCRATCH/sources"
+echo "$SCRATCH/widgets-arm64.swiftconstvalues" > "$SCRATCH/values"
+SWIFTC="$(xcrun --find swiftc)"
+xcrun appintentsmetadataprocessor --force --quiet-warnings \
+  --output "$WIDGETS/Contents/Resources" --module-name NimbraWidgets \
+  --toolchain-dir "${SWIFTC%/usr/bin/swiftc}" --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+  --xcode-version "$(xcodebuild -version | sed -n 's/^Build version //p')" \
+  --platform-family macOS --deployment-target 14.0 --target-triple arm64-apple-macos14.0 \
+  --source-file-list "$SCRATCH/sources" --swift-const-vals-list "$SCRATCH/values" 2>"$SCRATCH/log" \
+  || { cat "$SCRATCH/log" >&2; exit 1; }
+# Without it the buttons would show and do nothing.
+grep -q PressIntent "$WIDGETS/Contents/Resources/Metadata.appintents/extract.actionsdata"
+# Nor would macOS offer the choice of a large Inbox widget.
+grep -q InboxOptions "$WIDGETS/Contents/Resources/Metadata.appintents/extract.actionsdata"
 
 cp assets/tray-macos.png "$WIDGETS/Contents/Resources/mark.png"
 scripts/widget-strings.py "$WIDGETS/Contents/Resources"

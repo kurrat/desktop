@@ -1437,6 +1437,8 @@ impl Nimbra {
     /// Drafts; and what is on its way is waited for.
     pub(super) fn finish_before_quit(&mut self, cx: &mut Context<Self>) {
         let deadline = std::time::Instant::now() + QUIT_WAIT;
+        #[cfg(target_os = "macos")]
+        self.carry_out_presses(cx);
         self.drop_trashed_locals(cx);
         let mut leaving = self.leaving(cx);
         let listed = self.discard_listed_now();
