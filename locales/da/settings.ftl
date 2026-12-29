@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Åbn Nimbra, tjek for ny mail eller slut fra symbolet på menulinjen.
        *[other] Når du lukker vinduet, kører Nimbra videre i meddelelsesområdet, tjekker for ny mail og giver dig besked. Slut fra symbolets menu.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Indbakke på skrivebordet
+settings-desktop-widget-detail = Din nyeste mail i et lille vindue.
+settings-desktop-widget-unread = Ulæste på skrivebordet
+settings-desktop-widget-unread-detail = Hvor meget ulæst mail du har.
+settings-desktop-widget-accounts = Konti på skrivebordet
+settings-desktop-widget-accounts-detail = Ulæst mail i hver konto.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Fra
+settings-desktop-widget-behind = Baggrund
+settings-desktop-widget-top = Øverst
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Lad Nimbra køre i baggrunden
 settings-tray-none-detail = Når du lukker vinduet, kører Nimbra videre, tjekker for ny mail og giver dig besked. Åbn Nimbra igen for at få vinduet tilbage, eller tryk på { -mod }Q i det for at slutte.

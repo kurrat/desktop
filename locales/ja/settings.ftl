@@ -174,6 +174,19 @@ settings-tray-detail =
         [macos] メニューバーのアイコンから、Nimbraを開いたり、新着メールを確認したり、終了したりできます。
        *[other] ウインドウを閉じてもNimbraは通知領域で動作を続け、新着メールを確認して通知します。終了するには、アイコンのメニューを使います。
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = デスクトップに受信ボックスを表示
+settings-desktop-widget-detail = 最新のメールを小さなウインドウに表示します。
+settings-desktop-widget-unread = デスクトップに未読数を表示
+settings-desktop-widget-unread-detail = 未読メールの件数を表示します。
+settings-desktop-widget-accounts = デスクトップにアカウントを表示
+settings-desktop-widget-accounts-detail = アカウントごとの未読メールを表示します。
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = オフ
+settings-desktop-widget-behind = 背面
+settings-desktop-widget-top = 最前面
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Nimbraをバックグラウンドで動作させ続ける
 settings-tray-none-detail = ウインドウを閉じてもNimbraは動作を続け、新着メールを確認して通知します。もう一度Nimbraを開くとウインドウが戻ります。終了するには、ウインドウで{ -mod }Qを押します。

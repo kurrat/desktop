@@ -207,6 +207,19 @@ settings-tray-detail =
         [macos] Z ikony na pasku menu otworzysz Nimbrę, sprawdzisz pocztę lub ją zakończysz.
        *[other] Po zamknięciu okna Nimbra działa dalej w zasobniku systemowym, sprawdza pocztę i powiadamia cię. Zakończysz ją z menu ikony.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Odebrane na pulpicie
+settings-desktop-widget-detail = Najnowsza poczta w małym oknie.
+settings-desktop-widget-unread = Nieprzeczytane na pulpicie
+settings-desktop-widget-unread-detail = Liczba nieprzeczytanych wiadomości.
+settings-desktop-widget-accounts = Konta na pulpicie
+settings-desktop-widget-accounts-detail = Nieprzeczytana poczta na każdym koncie.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Wyłączone
+settings-desktop-widget-behind = W tle
+settings-desktop-widget-top = Na wierzchu
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Pozwól Nimbrze działać w tle
 settings-tray-none-detail = Po zamknięciu okna Nimbra działa dalej, sprawdza pocztę i powiadamia cię. Otwórz Nimbrę ponownie, aby przywrócić okno, lub naciśnij w nim { -mod }Q, aby ją zakończyć.

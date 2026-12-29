@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Avaa Nimbra, tarkista uudet viestit tai lopeta se valikkorivin kuvakkeesta.
        *[other] Kun suljet ikkunan, Nimbra jää käyntiin ilmaisinalueelle, tarkistaa uudet viestit ja ilmoittaa sinulle. Lopeta kuvakkeen valikosta.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Saapuneet työpöydällä
+settings-desktop-widget-detail = Uusimmat viestisi pienessä ikkunassa.
+settings-desktop-widget-unread = Lukemattomat työpöydällä
+settings-desktop-widget-unread-detail = Lukemattomien viestien määrä.
+settings-desktop-widget-accounts = Tilit työpöydällä
+settings-desktop-widget-accounts-detail = Kunkin tilin lukemattomat viestit.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Pois
+settings-desktop-widget-behind = Taustalla
+settings-desktop-widget-top = Päällimmäisenä
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Pidä Nimbra käynnissä taustalla
 settings-tray-none-detail = Kun suljet ikkunan, Nimbra jää käyntiin, tarkistaa uudet viestit ja ilmoittaa sinulle. Tuo ikkuna takaisin avaamalla Nimbra uudelleen tai lopeta painamalla ikkunassa { -mod }Q.

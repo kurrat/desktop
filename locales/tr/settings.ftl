@@ -179,6 +179,19 @@ settings-tray-detail =
         [macos] Menü çubuğundaki simgesinden Nimbra’yı açın, yeni postaları denetleyin veya Nimbra’dan çıkın.
        *[other] Pencereyi kapattığınızda Nimbra bildirim alanında çalışmaya devam eder, yeni postaları denetler ve sizi bilgilendirir. Simgenin menüsünden çıkabilirsiniz.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Masaüstünde Gelen Kutusu
+settings-desktop-widget-detail = En yeni postalarınız küçük bir pencerede.
+settings-desktop-widget-unread = Masaüstünde okunmamış sayısı
+settings-desktop-widget-unread-detail = Kaç okunmamış postanız olduğu.
+settings-desktop-widget-accounts = Masaüstünde hesaplar
+settings-desktop-widget-accounts-detail = Her hesaptaki okunmamış postalar.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Kapalı
+settings-desktop-widget-behind = Arka planda
+settings-desktop-widget-top = Üstte
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Nimbra’yı arka planda çalışır durumda tut
 settings-tray-none-detail = Pencereyi kapattığınızda Nimbra çalışmaya devam eder, yeni postaları denetler ve sizi bilgilendirir. Pencereyi geri getirmek için Nimbra’yı yeniden açın, çıkmak için pencerede { -mod }Q tuşlarına basın.

@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Apri Nimbra, controlla la posta o esci dalla sua icona nella barra dei menu.
        *[other] Chiudendo la finestra, Nimbra resta attivo nell’area di notifica, controlla la posta e ti avvisa. Per uscire, usa il menu della sua icona.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Posta in arrivo sul desktop
+settings-desktop-widget-detail = La tua posta più recente in una piccola finestra.
+settings-desktop-widget-unread = Da leggere sul desktop
+settings-desktop-widget-unread-detail = Quanta posta hai da leggere.
+settings-desktop-widget-accounts = Account sul desktop
+settings-desktop-widget-accounts-detail = La posta da leggere di ogni account.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Disattivato
+settings-desktop-widget-behind = Sullo sfondo
+settings-desktop-widget-top = In primo piano
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Tieni Nimbra attivo in background
 settings-tray-none-detail = Chiudendo la finestra, Nimbra resta attivo, controlla la posta e ti avvisa. Apri di nuovo Nimbra per far tornare la finestra, o premi { -mod }Q al suo interno per uscire.

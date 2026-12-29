@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Abra o Nimbra, verifique os e-mails ou encerre pelo ícone na barra de menus.
        *[other] Ao fechar a janela, o Nimbra continua rodando na área de notificação, verificando e-mails e avisando você. Encerre pelo menu do ícone.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Caixa de Entrada na área de trabalho
+settings-desktop-widget-detail = Seus e-mails mais recentes em uma janela pequena.
+settings-desktop-widget-unread = Não lidas na área de trabalho
+settings-desktop-widget-unread-detail = Quantos e-mails não lidos você tem.
+settings-desktop-widget-accounts = Contas na área de trabalho
+settings-desktop-widget-accounts-detail = Os e-mails não lidos de cada conta.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Desativado
+settings-desktop-widget-behind = Em segundo plano
+settings-desktop-widget-top = Em primeiro plano
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Manter o Nimbra rodando em segundo plano
 settings-tray-none-detail = Ao fechar a janela, o Nimbra continua rodando, verificando e-mails e avisando você. Abra o Nimbra de novo para trazer a janela de volta ou pressione { -mod }Q nela para encerrar.

@@ -7,6 +7,8 @@ widgets-accounts = 계정
 widgets-inbox = 받은 편지함
 # Beside the Inbox widget's heading. $count is at least 1.
 widgets-unread-count = 읽지 않음 { $count }개
+# Windows, under the Inbox widget's heading while mail waits in Gatekeeper. $n is at least 1.
+widgets-gatekeeper = Gatekeeper에서 { $n }개 대기 중
 
 ## The gallery where a widget is picked, and what a widget says while Nimbra is closed. Read
 ## by scripts/widget-strings.py, for macOS: plain text only, no variables or terms.

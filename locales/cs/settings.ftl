@@ -215,6 +215,19 @@ settings-tray-detail =
         [macos] Z ikony v řádku nabídek otevřeš Nimbru, zkontroluješ poštu nebo ji ukončíš.
        *[other] Po zavření okna Nimbra dál běží v oznamovací oblasti, kontroluje poštu a upozorní tě. Ukončit ji můžeš z nabídky její ikony.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Doručená pošta na ploše
+settings-desktop-widget-detail = Nejnovější e-maily v malém okně.
+settings-desktop-widget-unread = Nepřečtené na ploše
+settings-desktop-widget-unread-detail = Počet nepřečtených e-mailů.
+settings-desktop-widget-accounts = Účty na ploše
+settings-desktop-widget-accounts-detail = Nepřečtené e-maily v každém účtu.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Vypnuto
+settings-desktop-widget-behind = Na pozadí
+settings-desktop-widget-top = Navrchu
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Nechávat Nimbru běžet na pozadí
 settings-tray-none-detail = Po zavření okna Nimbra běží dál, kontroluje poštu a upozorní tě. Okno vrátíš, když Nimbru znovu otevřeš, a ukončíš ji v něm klávesami { -mod }Q.

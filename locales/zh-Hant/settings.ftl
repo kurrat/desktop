@@ -177,6 +177,19 @@ settings-tray-detail =
         [macos] 透過選單列中的圖像打開 Nimbra、收取郵件或結束。
        *[other] 關閉視窗後，Nimbra 會繼續在系統匣中執行，收取郵件並通知你。從系統匣圖像的選單中結束。
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = 在桌面顯示收件匣
+settings-desktop-widget-detail = 在小視窗中顯示最新郵件。
+settings-desktop-widget-unread = 在桌面顯示未讀數
+settings-desktop-widget-unread-detail = 顯示未讀郵件的數量。
+settings-desktop-widget-accounts = 在桌面顯示帳號
+settings-desktop-widget-accounts-detail = 顯示每個帳號的未讀郵件。
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = 關閉
+settings-desktop-widget-behind = 置於底層
+settings-desktop-widget-top = 置於最上層
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = 讓 Nimbra 在背景繼續執行
 settings-tray-none-detail = 關閉視窗後，Nimbra 會繼續執行，收取郵件並通知你。再次打開 Nimbra 可恢復視窗，在視窗中按 { -mod }Q 可結束。

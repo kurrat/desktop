@@ -194,6 +194,19 @@ settings-tray-detail =
         [macos] Hapni Nimbra-n, kontrolloni postën ose dilni prej saj nga ikona në shiritin e menyve.
        *[other] Kur mbyllni dritaren, Nimbra vazhdon të punojë në zonën e njoftimeve, kontrollon postën dhe ju njofton. Dilni prej saj nga menyja e ikonës.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Kutia hyrëse në desktop
+settings-desktop-widget-detail = Posta juaj më e re në një dritare të vogël.
+settings-desktop-widget-unread = Të palexuara në desktop
+settings-desktop-widget-unread-detail = Sa postë të palexuar keni.
+settings-desktop-widget-accounts = Llogaritë në desktop
+settings-desktop-widget-accounts-detail = Posta e palexuar në secilën llogari.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Çaktivizuar
+settings-desktop-widget-behind = Në sfond
+settings-desktop-widget-top = Sipër
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Mbaje Nimbra-n në punë në sfond
 settings-tray-none-detail = Kur mbyllni dritaren, Nimbra vazhdon të punojë, kontrollon postën dhe ju njofton. Hapeni sërish Nimbra-n për ta rikthyer dritaren, ose shtypni { -mod }Q në të për të dalë.

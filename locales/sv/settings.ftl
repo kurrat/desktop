@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Öppna Nimbra, hämta ny post eller avsluta från symbolen i menyraden.
        *[other] När du stänger fönstret fortsätter Nimbra att köras i meddelandefältet, hämtar ny post och meddelar dig. Avsluta från symbolens meny.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Inkorg på skrivbordet
+settings-desktop-widget-detail = Din senaste e-post i ett litet fönster.
+settings-desktop-widget-unread = Olästa på skrivbordet
+settings-desktop-widget-unread-detail = Hur mycket oläst e-post du har.
+settings-desktop-widget-accounts = Konton på skrivbordet
+settings-desktop-widget-accounts-detail = Oläst e-post i varje konto.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Av
+settings-desktop-widget-behind = Bakgrund
+settings-desktop-widget-top = Överst
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Låt Nimbra köras i bakgrunden
 settings-tray-none-detail = När du stänger fönstret fortsätter Nimbra att köras, hämtar ny post och meddelar dig. Öppna Nimbra igen för att få tillbaka fönstret, eller tryck på { -mod }Q i det för att avsluta.

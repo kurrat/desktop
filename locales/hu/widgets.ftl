@@ -7,6 +7,8 @@ widgets-accounts = Fiókok
 widgets-inbox = Bejövő
 # Beside the Inbox widget's heading. $count is at least 1.
 widgets-unread-count = { $count } olvasatlan
+# Windows, under the Inbox widget's heading while mail waits in Gatekeeper. $n is at least 1.
+widgets-gatekeeper = { $n } várakozik a Gatekeeperben
 
 ## The gallery where a widget is picked, and what a widget says while Nimbra is closed. Read
 ## by scripts/widget-strings.py, for macOS: plain text only, no variables or terms.

@@ -179,6 +179,19 @@ settings-tray-detail =
         [macos] A menüsorban lévő ikonjáról megnyithatja a Nimbrát, ellenőrizheti a leveleket, vagy kiléphet belőle.
        *[other] Az ablak bezárása után a Nimbra tovább fut az értesítési területen, ellenőrzi a leveleket és értesíti Önt. Kilépni az ikon menüjéből lehet.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Bejövő az asztalon
+settings-desktop-widget-detail = A legújabb levelei egy kis ablakban.
+settings-desktop-widget-unread = Olvasatlanok az asztalon
+settings-desktop-widget-unread-detail = Az olvasatlan levelek száma.
+settings-desktop-widget-accounts = Fiókok az asztalon
+settings-desktop-widget-accounts-detail = Az olvasatlan levelek fiókonként.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Ki
+settings-desktop-widget-behind = Háttérben
+settings-desktop-widget-top = Legfelül
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = A Nimbra futtatása a háttérben
 settings-tray-none-detail = Az ablak bezárása után a Nimbra tovább fut, ellenőrzi a leveleket és értesíti Önt. Az ablak visszahozásához nyissa meg újra a Nimbrát, a kilépéshez pedig nyomja meg benne a { -mod }Q billentyűket.

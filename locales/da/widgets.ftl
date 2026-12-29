@@ -11,6 +11,8 @@ widgets-unread-count =
         [one] { $count } ulæst
        *[other] { $count } ulæste
     }
+# Windows, under the Inbox widget's heading while mail waits in Gatekeeper. $n is at least 1.
+widgets-gatekeeper = { $n } venter i Gatekeeper
 
 ## The gallery where a widget is picked, and what a widget says while Nimbra is closed. Read
 ## by scripts/widget-strings.py, for macOS: plain text only, no variables or terms.

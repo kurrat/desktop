@@ -199,6 +199,19 @@ settings-tray-detail =
         [macos] Deschideți Nimbra, verificați mesajele noi sau ieșiți din pictograma sa din bara de meniuri.
        *[other] La închiderea ferestrei, Nimbra rămâne pornită în zona de notificare, verifică mesajele noi și vă anunță. Ieșiți din meniul pictogramei.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Inbox pe desktop
+settings-desktop-widget-detail = Cele mai noi e-mailuri într-o fereastră mică.
+settings-desktop-widget-unread = Necitite pe desktop
+settings-desktop-widget-unread-detail = Câte e-mailuri necitite aveți.
+settings-desktop-widget-accounts = Conturi pe desktop
+settings-desktop-widget-accounts-detail = E-mailurile necitite din fiecare cont.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Dezactivat
+settings-desktop-widget-behind = În fundal
+settings-desktop-widget-top = Deasupra
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Păstrează Nimbra pornită în fundal
 settings-tray-none-detail = La închiderea ferestrei, Nimbra rămâne pornită, verifică mesajele noi și vă anunță. Deschideți din nou Nimbra pentru a readuce fereastra sau apăsați { -mod }Q în ea pentru a ieși.

@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Open Nimbra, haal e-mail op of stop via het symbool in de menubalk.
        *[other] Als je het venster sluit, blijft Nimbra actief in het systeemvak, haalt e-mail op en stuurt je meldingen. Stop via het menu van het symbool.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Inbox op het bureaublad
+settings-desktop-widget-detail = Je nieuwste mail in een klein venster.
+settings-desktop-widget-unread = Ongelezen op het bureaublad
+settings-desktop-widget-unread-detail = Hoeveel ongelezen mail je hebt.
+settings-desktop-widget-accounts = Accounts op het bureaublad
+settings-desktop-widget-accounts-detail = De ongelezen mail van elk account.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Uit
+settings-desktop-widget-behind = Achtergrond
+settings-desktop-widget-top = Bovenop
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Houd Nimbra actief op de achtergrond
 settings-tray-none-detail = Als je het venster sluit, blijft Nimbra actief, haalt e-mail op en stuurt je meldingen. Open Nimbra opnieuw om het venster terug te halen, of druk daarin op { -mod }Q om te stoppen.

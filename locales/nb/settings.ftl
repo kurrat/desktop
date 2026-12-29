@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Åpne Nimbra, se etter e-post eller avslutt fra symbolet i menylinjen.
        *[other] Når du lukker vinduet, kjører Nimbra videre i systemstatusfeltet, ser etter e-post og varsler deg. Avslutt fra symbolets meny.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Innboks på skrivebordet
+settings-desktop-widget-detail = Den nyeste e-posten din i et lite vindu.
+settings-desktop-widget-unread = Uleste på skrivebordet
+settings-desktop-widget-unread-detail = Hvor mye ulest e-post du har.
+settings-desktop-widget-accounts = Kontoer på skrivebordet
+settings-desktop-widget-accounts-detail = Ulest e-post i hver konto.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Av
+settings-desktop-widget-behind = Bakgrunn
+settings-desktop-widget-top = Øverst
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = La Nimbra kjøre i bakgrunnen
 settings-tray-none-detail = Når du lukker vinduet, kjører Nimbra videre, ser etter e-post og varsler deg. Åpne Nimbra igjen for å få vinduet tilbake, eller trykk { -mod }Q i det for å avslutte.

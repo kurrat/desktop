@@ -7,6 +7,8 @@ widgets-accounts = Účty
 widgets-inbox = Doručená pošta
 # Beside the Inbox widget's heading. $count is at least 1.
 widgets-unread-count = nepřečtené: { $count }
+# Windows, under the Inbox widget's heading while mail waits in Gatekeeper. $n is at least 1.
+widgets-gatekeeper = Čeká v Gatekeeperu: { $n }
 
 ## The gallery where a widget is picked, and what a widget says while Nimbra is closed. Read
 ## by scripts/widget-strings.py, for macOS: plain text only, no variables or terms.

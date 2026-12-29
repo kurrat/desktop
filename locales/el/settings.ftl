@@ -191,6 +191,19 @@ settings-tray-detail =
         [macos] Ανοίξτε το Nimbra, ελέγξτε για νέα μηνύματα ή κλείστε το από το εικονίδιό του στη γραμμή μενού.
        *[other] Όταν κλείνετε το παράθυρο, το Nimbra συνεχίζει να εκτελείται στην περιοχή ειδοποιήσεων, ελέγχει για νέα μηνύματα και σας ειδοποιεί. Για έξοδο, χρησιμοποιήστε το μενού του εικονιδίου.
     }
+# Windows: a small window on the desktop, behind the others, with the unread count and the
+# newest conversations of every inbox.
+settings-desktop-widget = Εισερχόμενα στην επιφάνεια εργασίας
+settings-desktop-widget-detail = Τα πιο πρόσφατα μηνύματά σας σε ένα μικρό παράθυρο.
+settings-desktop-widget-unread = Μη αναγνωσμένα στην επιφάνεια εργασίας
+settings-desktop-widget-unread-detail = Πόσα μη αναγνωσμένα μηνύματα έχετε.
+settings-desktop-widget-accounts = Λογαριασμοί στην επιφάνεια εργασίας
+settings-desktop-widget-accounts-detail = Τα μη αναγνωσμένα μηνύματα κάθε λογαριασμού.
+# How a desktop widget is shown: not at all, behind the other windows, or over them all.
+settings-desktop-widget-off = Ανενεργό
+settings-desktop-widget-behind = Στο παρασκήνιο
+settings-desktop-widget-top = Σε πρώτο πλάνο
+
 # Linux, on a desktop with no tray (GNOME without an extension): in place of the two above.
 settings-tray-none = Το Nimbra να συνεχίζει να εκτελείται στο παρασκήνιο
 settings-tray-none-detail = Όταν κλείνετε το παράθυρο, το Nimbra συνεχίζει να εκτελείται, ελέγχει για νέα μηνύματα και σας ειδοποιεί. Ανοίξτε ξανά το Nimbra για να επανέλθει το παράθυρο ή πατήστε { -mod }Q σε αυτό για έξοδο.
