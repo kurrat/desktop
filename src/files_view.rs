@@ -99,19 +99,7 @@ struct Found {
 
 /// A kind's name, as the type menu and its chip say it.
 pub(super) fn kind_name(kind: FileKind) -> SharedString {
-    match kind {
-        FileKind::Image => t!("files-kind-image"),
-        FileKind::Pdf => t!("files-kind-pdf"),
-        FileKind::Document => t!("files-kind-document"),
-        FileKind::Sheet => t!("files-kind-sheet"),
-        FileKind::Slides => t!("files-kind-slides"),
-        FileKind::Video => t!("files-kind-video"),
-        FileKind::Audio => t!("files-kind-audio"),
-        FileKind::Archive => t!("files-kind-archive"),
-        FileKind::Invite => t!("files-kind-invite"),
-        FileKind::Code => t!("files-kind-code"),
-        FileKind::Other => t!("files-kind-other"),
-    }
+    crate::saving::kind_name(kind)
 }
 
 /// A kind's icon, as its files' cards have it (`file_look`).

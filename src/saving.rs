@@ -94,6 +94,24 @@ pub fn save(to: SaveTo) {
     }
 }
 
+/// A kind of file's name, as the Files view's type menu says it.
+pub fn kind_name(kind: nimbra_core::mail::FileKind) -> gpui::SharedString {
+    use nimbra_core::mail::FileKind;
+    match kind {
+        FileKind::Image => t!("files-kind-image"),
+        FileKind::Pdf => t!("files-kind-pdf"),
+        FileKind::Document => t!("files-kind-document"),
+        FileKind::Sheet => t!("files-kind-sheet"),
+        FileKind::Slides => t!("files-kind-slides"),
+        FileKind::Video => t!("files-kind-video"),
+        FileKind::Audio => t!("files-kind-audio"),
+        FileKind::Archive => t!("files-kind-archive"),
+        FileKind::Invite => t!("files-kind-invite"),
+        FileKind::Code => t!("files-kind-code"),
+        FileKind::Other => t!("files-kind-other"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

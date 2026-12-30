@@ -65,12 +65,45 @@ struct Wanted {
     newest_ms: i64,
 }
 
-/// Saves the files of one conversation to `dir`: how many are new there, and how many were
-/// there already. Not its drafts', nor those of messages in Trash or Spam. Pictures in the
-/// text are no files of it (`mail::Message::attachments`).
+/// Which of a conversation's files the step saves (`QuickAction::save_kind`, `save_latest`).
+#[derive(Clone, Copy)]
+struct Which {
+    kind: Option<mail::FileKind>,
+    latest: bool,
+}
+
+impl Which {
+    fn takes(&self, file: &mail::Attachment) -> bool {
+        (self.kind).is_none_or(|kind| mail::FileKind::of(&file.name, &file.mime) == kind)
+    }
+
+    /// The files of `messages` it saves: all it takes or, for the latest, those of the
+    /// newest message that has any of them (of the later one, where two are as new).
+    fn of<'a>(
+        &self,
+        messages: impl Iterator<Item = &'a mail::Message>,
+    ) -> Vec<&'a mail::Attachment> {
+        let with: Vec<&mail::Message> = messages
+            .filter(|message| message.attachments.iter().any(|file| self.takes(file)))
+            .collect();
+        let newest = with.iter().max_by_key(|message| message.timestamp_ms);
+        let from = match (self.latest, newest) {
+            (true, Some(newest)) => vec![*newest],
+            _ => with,
+        };
+        (from.into_iter().flat_map(|message| &message.attachments))
+            .filter(|file| self.takes(file))
+            .collect()
+    }
+}
+
+/// Saves the files of one conversation that `which` takes to `dir`: how many are new there,
+/// and how many were there already. Not its drafts', nor those of messages in Trash or
+/// Spam. Pictures in the text are no files of it (`mail::Message::attachments`).
 async fn save_files(
     executor: &gpui::BackgroundExecutor,
     wanted: &Wanted,
+    which: Which,
     dir: &Path,
 ) -> Result<(usize, usize), Left> {
     let (client, id, jmap) = (wanted.client.clone(), wanted.key.0.clone(), wanted.jmap);
@@ -88,7 +121,7 @@ async fn save_files(
         return Err(Left::Locked);
     }
     let (mut files, mut before) = (0, 0);
-    for file in messages().flat_map(|message| &message.attachments) {
+    for file in which.of(messages()) {
         let name = mail::safe_file_name(&file.name);
         let (client, file, dir) = (wanted.client.clone(), file.clone(), dir.to_path_buf());
         let saved_as = name.clone();
@@ -163,6 +196,10 @@ impl Nimbra {
         self.quick_saving
             .extend(wanted.iter().map(|w| w.key.clone()));
         let (action, from) = (action.clone(), (self.mailbox, self.account_id.clone()));
+        let which = Which {
+            kind: action.save_kind,
+            latest: action.save_latest,
+        };
         cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();
             let dir = PathBuf::from(&saved.folder);
@@ -171,7 +208,7 @@ impl Nimbra {
             let mut safe: Vec<&Wanted> = Vec::new();
             for one in &wanted {
                 let done = match there {
-                    true => save_files(&executor, one, &dir).await,
+                    true => save_files(&executor, one, which, &dir).await,
                     false => Err(Left::NoSaveFolder(saved.folder.clone())),
                 };
                 match done {

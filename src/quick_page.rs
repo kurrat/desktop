@@ -522,6 +522,9 @@ impl SettingsWindow {
         ];
         steps.push(self.quick_copy(t, &action, &choices, cx));
         steps.push(self.quick_save(t, draft, cx));
+        if action.save_to.is_some() {
+            steps.extend(self.quick_save_which(t, &action, cx));
+        }
         steps.push(self.quick_remind(t, &action, cx));
         steps.extend(self.quick_then(t, &action, &choices, cx));
         let ready = self.quick_ready(cx).is_some();
@@ -876,6 +879,57 @@ impl SettingsWindow {
             |this, i, cx| this.pick_quick_save(i == 1, cx),
         );
         row(t, &title, &detail, choice)
+    }
+
+    /// Which files are saved, once there is a folder: of one kind or all, and of every
+    /// message or the latest that has them.
+    fn quick_save_which(
+        &self,
+        t: &Theme,
+        action: &QuickAction,
+        cx: &mut Context<Self>,
+    ) -> [AnyElement; 2] {
+        use mail::FileKind;
+        let title = t!("quick-save-kind");
+        let words: Vec<SharedString> = std::iter::once(t!("quick-save-all-kinds"))
+            .chain(FileKind::ALL.into_iter().map(crate::saving::kind_name))
+            .collect();
+        let options: Vec<&str> = words.iter().map(|w| w.as_ref()).collect();
+        let selected = (action.save_kind)
+            .and_then(|kind| FileKind::ALL.iter().position(|k| *k == kind))
+            .map_or(0, |at| at + 1);
+        let pick = |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+            let kind = i.checked_sub(1).map(|i| FileKind::ALL[i]);
+            this.change_quick(cx, |action| action.save_kind = kind)
+        };
+        let kinds = self.choice_tree(
+            t,
+            "quick-save-kind",
+            &title,
+            "",
+            false,
+            &options,
+            None,
+            selected,
+            cx,
+            pick,
+        );
+        let from = t!("quick-save-from");
+        let (every, latest) = (t!("quick-save-every"), t!("quick-save-latest"));
+        let detail = match action.save_latest {
+            true => t!("quick-save-latest-detail"),
+            false => "".into(),
+        };
+        let messages = self.choice_with(
+            t,
+            "quick-save-from",
+            &from,
+            &[every.as_ref(), latest.as_ref()],
+            usize::from(action.save_latest),
+            cx,
+            |this, i, cx| this.change_quick(cx, |action| action.save_latest = i == 1),
+        );
+        [row(t, &title, "", kinds), row(t, &from, &detail, messages)]
     }
 
     /// Save attachments off, or `on`, to a folder picked now (cancelling keeps what was

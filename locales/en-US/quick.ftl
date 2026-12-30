@@ -118,6 +118,13 @@ quick-save-detail = First of all, and Undo leaves the files there.
 quick-save-off = Don’t save
 quick-save-gone = Not on this computer now: { $folder }
 quick-sum-save = Save attachments to { $folder }
+# Which of the files, shown once a folder is chosen.
+quick-save-kind = Files to save
+quick-save-all-kinds = All files
+quick-save-from = Save from
+quick-save-every = Every message
+quick-save-latest = Latest with files
+quick-save-latest-detail = Only the newest message that has such files.
 # While the files are saved, and after.
 quick-saving = { $name }: saving attachments…
 quick-saved = Files saved to { $folder }: { $n }. Undo leaves them there.

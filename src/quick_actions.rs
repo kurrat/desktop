@@ -55,6 +55,13 @@ pub struct QuickAction {
     /// another computer): without the step, the mail would be put away with nothing saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_to: Option<String>,
+    /// Of its attachments, only those of this kind are saved; none: every file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_kind: Option<nimbra_core::mail::FileKind>,
+    /// Only the newest message that has such files gives its own: an older invoice in the
+    /// conversation is not saved again with the new one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub save_latest: bool,
     /// Snoozed, or reminded of when nobody replies: out of the inbox, and back then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remind: Option<Remind>,
@@ -163,7 +170,15 @@ impl QuickAction {
         let mut steps: Vec<gpui::SharedString> = Vec::new();
         steps.extend(self.save_to.as_ref().map(|folder| {
             let folder = crate::saving::folder_name(std::path::Path::new(folder));
-            t!("quick-sum-save", folder = folder)
+            let said = t!("quick-sum-save", folder = folder);
+            // "Save attachments to Invoices (PDFs, Latest with files)".
+            let kind = self.save_kind.map(crate::saving::kind_name);
+            let latest = self.save_latest.then(|| t!("quick-save-latest"));
+            let only: Vec<&str> = (kind.iter().chain(&latest).map(|o| o.as_ref())).collect();
+            match only.is_empty() {
+                true => said,
+                false => format!("{said} ({})", only.join(", ")).into(),
+            }
         }));
         steps.extend(self.read.map(|read| match read {
             true => t!("quick-mark-read"),
@@ -221,6 +236,10 @@ impl QuickAction {
             kept
         }
         self.save_to = self.save_to.filter(|folder| !folder.trim().is_empty());
+        // What is saved is part of the step.
+        if self.save_to.is_none() {
+            (self.save_kind, self.save_latest) = (None, false);
+        }
         self.name = self.name.trim().chars().take(LONGEST_NAME).collect();
         self.key = self.key.as_deref().and_then(crate::shortcuts::normalize);
         self.add_tags = tags(self.add_tags, &[]);
@@ -575,6 +594,8 @@ mod tests {
             remove_tags: vec!["Later".into()],
             copy_to: Some("Clients/Acme".into()),
             save_to: Some("//nas/Mail".into()),
+            save_kind: Some(nimbra_core::mail::FileKind::Pdf),
+            save_latest: true,
             remind: Some(Remind::NextWeek),
             then: Then::Move("GitHub".into()),
             ..action("GitHub")

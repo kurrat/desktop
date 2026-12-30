@@ -23,12 +23,14 @@ impl mail::Provider for WithFiles {
         for (n, name) in files.into_iter().enumerate() {
             let mut message = self.0.thread(id)?.remove(0);
             message.key = format!("{id}-{n}");
+            // Each newer than the one before.
+            message.timestamp_ms += n as i64 + 1;
             message.bin = (name == "binned").then_some(mail::Bin::Trash);
             message.attachments = vec![mail::Attachment {
                 message_id: message.key.clone(),
                 attachment_id: name.into(),
                 name: name.into(),
-                mime: "application/pdf".into(),
+                mime: String::new(),
                 size: 4,
                 rfc_message_id: None,
             }];
@@ -317,4 +319,55 @@ fn a_file_not_saved_is_named_with_another_mailbox_open() {
     let said = notice(&nimbra, cx);
     assert!(said.contains("broken"), "{said}");
     assert!(said.contains(t!("quick-saved-only").as_ref()), "{said}");
+}
+
+/// Runs the folder's action, changed by `set`, on t1 with `files`: what is in the folder.
+fn saved_of(name: &str, files: &[&'static str], set: impl Fn(&mut QuickAction)) -> Vec<String> {
+    let folder = Folder::new(name);
+    let (_fake, with) = server(files, &[]);
+    let mut app = gpui::TestAppContext::single();
+    let (_one, nimbra, cx) = signed_in_to(&mut app, "me@example.com", with);
+    let mut action = folder.action();
+    set(&mut action);
+    start(&nimbra, &[0], &action, cx);
+    cx.run_until_parked();
+    assert_eq!(rows(&nimbra, cx), ["t2"]);
+    folder.files()
+}
+
+#[test]
+fn only_the_files_of_the_kind_asked_for_are_saved() {
+    let files = ["Bill.pdf", "invite.ics", "Terms.docx", "Old bill.PDF"];
+    let saved = saved_of("quick-save-kind", &files, |action| {
+        action.save_kind = Some(mail::FileKind::Pdf)
+    });
+    assert_eq!(saved, ["Bill.pdf", "Old bill.PDF"]);
+}
+
+#[test]
+fn only_the_latest_message_with_files_gives_its_own() {
+    let saved = saved_of("quick-save-latest", &["Old.pdf", "New.pdf"], |action| {
+        action.save_latest = true
+    });
+    assert_eq!(saved, ["New.pdf"]);
+}
+
+/// A later message with other files only is not the latest that counts.
+#[test]
+fn the_latest_message_is_the_latest_with_files_of_the_kind() {
+    let files = ["Old.pdf", "New.pdf", "invite.ics"];
+    let saved = saved_of("quick-save-latest-kind", &files, |action| {
+        action.save_kind = Some(mail::FileKind::Pdf);
+        action.save_latest = true;
+    });
+    assert_eq!(saved, ["New.pdf"]);
+}
+
+/// With no file of the kind nothing is saved, and the other steps are done.
+#[test]
+fn without_files_of_the_kind_the_other_steps_are_done() {
+    let saved = saved_of("quick-save-no-such", &["invite.ics"], |action| {
+        action.save_kind = Some(mail::FileKind::Pdf)
+    });
+    assert!(saved.is_empty(), "{saved:?}");
 }
