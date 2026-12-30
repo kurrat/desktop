@@ -20,9 +20,10 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FontWeight, IntoElement, MouseButton, Render,
-    WeakEntity, Window, WindowHandle, div, point, prelude::*, px, size,
+    Role, WeakEntity, Window, WindowHandle, div, point, prelude::*, px, size,
 };
 
+use crate::a11y::Accessible as _;
 use crate::app::Nimbra;
 use crate::theme::Theme;
 use crate::widget_kinds::{Account, Content, Conversation, Kind, Press, Pressed};
@@ -348,6 +349,7 @@ fn open(kind: Kind, cx: &mut App) {
                     dragged: false,
                     undo_until: None,
                     taken: None,
+                    heard: false,
                 }
             });
             view = Some(widget.clone());
@@ -387,6 +389,8 @@ pub struct Widget {
     /// The conversation Done took off the list here, and its place, until the app says what
     /// the list is: Undo puts it back at once.
     taken: Option<(usize, Conversation)>,
+    /// A screen reader is on for this window: only then are the words for it put together.
+    heard: bool,
 }
 
 impl Widget {
@@ -539,6 +543,7 @@ impl Widget {
         t: &Theme,
         index: usize,
         shown: &Conversation,
+        words: &Words,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let link = shown.link.clone();
@@ -548,8 +553,29 @@ impl Widget {
             .and_then(crate::theme::hex_color);
         let named = account.map(|account| account.short.clone());
         let hover = t.hover;
+        // For a screen reader, only while one listens: as the list's rows say it, then the
+        // account with several.
+        let said = self.heard.then(|| {
+            let unread = if shown.unread {
+                words.unread.as_str()
+            } else {
+                ""
+            };
+            let account = named.as_deref().unwrap_or_default();
+            let row = t!(
+                "list-row-a11y",
+                sender = shown.sender.as_str(),
+                subject = shown.subject.as_str(),
+                time = shown.time.as_str()
+            );
+            crate::a11y::spoken_join([unread, &*row, account])
+        });
         div()
             .id(("desktop-widget-conversation", index))
+            .role(Role::ListItem)
+            .when_some(said, |row, said| row.aria_label(said))
+            .aria_position_in_set(index + 1)
+            .aria_size_of_set(words.rows)
             .h(px(ROW))
             .px(px(12.))
             .flex()
@@ -630,6 +656,7 @@ impl Widget {
                 let (reply, done) = (shown.reply.clone(), shown.link.clone());
                 row.child(
                     self.button(t, ("desktop-widget-reply", index), "reply")
+                        .a11y_button(words.reply.clone())
                         .on_click(cx.listener(move |widget, _, _, cx| {
                             cx.stop_propagation();
                             widget.follow(&reply, cx);
@@ -637,6 +664,7 @@ impl Widget {
                 )
                 .child(
                     self.button(t, ("desktop-widget-done", index), "done")
+                        .a11y_button(words.done.clone())
                         .on_click(cx.listener(move |widget, _, _, cx| {
                             cx.stop_propagation();
                             widget.done(&done, cx);
@@ -668,6 +696,16 @@ impl Widget {
     }
 }
 
+/// What a screen reader is told of the Inbox widget's rows and their buttons, in the app's
+/// language (`Content`'s own words).
+struct Words {
+    unread: String,
+    reply: String,
+    done: String,
+    /// How many conversations are listed.
+    rows: usize,
+}
+
 /// A widget's card: the rest of its window is see-through.
 fn card(t: &Theme) -> gpui::Div {
     div()
@@ -697,8 +735,17 @@ impl Widget {
     /// a click has Nimbra in front.
     fn unread(&mut self, t: &Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
         let content = self.content.clone().unwrap_or_default();
+        // "12 unread", as the Inbox widget's caption has it. A screen reader's press has Nimbra
+        // in front, as a click does (`drag`).
+        let said = (self.heard)
+            .then(|| t!("widgets-unread-count", count = content.count.as_str()).to_string());
         card(t)
             .id("desktop-widget-unread")
+            .role(Role::Button)
+            .when_some(said, |card, said| card.aria_label(said))
+            .on_a11y_action(gpui::AccessibleAction::Click, |_, _, cx| {
+                crate::show_main_window(cx)
+            })
             .h(px(UNREAD_HEIGHT))
             .px(px(16.))
             .justify_center()
@@ -757,11 +804,22 @@ impl Widget {
             });
         }
         let hover = t.hover;
+        let heard = self.heard;
         let rows = shown.into_iter().enumerate().map(|(index, account)| {
             let link = account.link;
             let rest = account.count.is_empty();
+            // "Gmail, 3 unread"; the last line that counts the rest says only that.
+            let said = heard.then(|| {
+                let count = match rest {
+                    true => String::new(),
+                    false => t!("widgets-unread-count", count = account.count.as_str()).to_string(),
+                };
+                crate::a11y::spoken_join([account.name.as_str(), count.as_str()])
+            });
             div()
                 .id(("desktop-widget-account", index))
+                .role(Role::Button)
+                .when_some(said, |row, said| row.aria_label(said))
                 .h(px(ACCOUNT))
                 .px(px(14.))
                 .flex()
@@ -793,10 +851,15 @@ impl Widget {
         });
         let rows: Vec<_> = rows.collect();
         card(t)
+            .id("desktop-widget-accounts")
+            .role(Role::Group)
+            .aria_label(title.clone())
             .pb(px(8.))
             .child(
                 div()
                     .id("desktop-widget-heading")
+                    .role(Role::Heading)
+                    .aria_label(title.clone())
                     .h(px(HEADER))
                     .px(px(14.))
                     .flex()
@@ -825,11 +888,23 @@ impl Widget {
             .as_ref()
             .map(|content| content.caption.clone())
             .unwrap_or_default();
+        let words = content.as_ref().map(|content| Words {
+            unread: content.unread.clone(),
+            reply: content.reply.clone(),
+            done: content.done.clone(),
+            rows: content.list.conversations.len(),
+        });
         let rows: Vec<gpui::AnyElement> = content
             .iter()
-            .flat_map(|content| content.list.conversations.iter().enumerate())
-            .map(|(index, shown)| self.row(t, index, shown, cx))
+            .zip(&words)
+            .flat_map(|(content, words)| {
+                let rows = content.list.conversations.iter().enumerate();
+                rows.map(move |row| (row, words))
+            })
+            .map(|((index, shown), words)| self.row(t, index, shown, words, cx))
             .collect();
+        // The heading says the count beside it too: "Inbox, 12 unread".
+        let heading = (self.heard).then(|| crate::a11y::spoken_join([&title, &caption]));
         let waiting = content
             .as_ref()
             .map(|content| content.waiting.clone())
@@ -843,9 +918,14 @@ impl Widget {
             .filter(|content| content.list.conversations.is_empty())
             .map(|content| content.empty);
         card(t)
+            .id("desktop-widget-inbox")
+            .role(Role::Group)
+            .aria_label(title.clone())
             .child(
                 div()
                     .id("desktop-widget-heading")
+                    .role(Role::Heading)
+                    .when_some(heading, |d, heading| d.aria_label(heading))
                     .h(px(HEADER))
                     .px(px(14.))
                     .flex()
@@ -861,7 +941,7 @@ impl Widget {
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
-                            .child(title),
+                            .child(title.clone()),
                     )
                     .child(
                         div()
@@ -875,6 +955,7 @@ impl Widget {
                 let hover = t.hover;
                 div()
                     .id("desktop-widget-gatekeeper")
+                    .a11y_button(waiting.clone())
                     .h(px(GATE))
                     .px(px(14.))
                     .flex()
@@ -897,7 +978,17 @@ impl Widget {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .child(
+                        // Said when it comes: "Done, Ana Kovač".
                         div()
+                            .id("desktop-widget-pressed")
+                            .role(Role::Status)
+                            .aria_live(gpui::Live::Polite)
+                            .when(self.heard, |d| {
+                                d.aria_label(crate::a11y::spoken_join([
+                                    &pressed.said,
+                                    &pressed.sender,
+                                ]))
+                            })
                             .flex_1()
                             .min_w(px(0.))
                             .truncate()
@@ -907,6 +998,7 @@ impl Widget {
                     .child(
                         div()
                             .id("desktop-widget-undo")
+                            .a11y_button(undo.clone())
                             .flex_none()
                             .px(px(8.))
                             .py(px(3.))
@@ -919,9 +1011,18 @@ impl Widget {
                             .child(undo),
                     )
             }))
-            .children(rows)
+            .child(
+                div()
+                    .id("desktop-widget-conversations")
+                    .role(Role::List)
+                    .aria_label(title)
+                    .children(rows),
+            )
             .children(empty.map(|empty| {
                 div()
+                    .id("desktop-widget-empty")
+                    .role(Role::Label)
+                    .aria_label(empty.clone())
                     .h(px(ROW))
                     .px(px(14.))
                     .flex()
@@ -935,7 +1036,9 @@ impl Widget {
 }
 
 impl Render for Widget {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::a11y::note_listening(window);
+        self.heard = window.is_a11y_active();
         let t = Theme::of(self.dark);
         let card = match self.kind {
             Kind::Unread => self.unread(&t, cx),
@@ -1363,6 +1466,170 @@ mod tests {
         assert_eq!(again, prefs);
         assert!(again.of(Kind::Inbox).on && !again.of(Kind::Unread).on);
         assert_eq!(again.of(Kind::Accounts).at, Some((10, 20)));
+    }
+
+    fn account(name: &str, count: &str) -> Account {
+        Account {
+            name: name.into(),
+            short: name.into(),
+            letter: String::new(),
+            count: count.into(),
+            unread: !count.is_empty(),
+            color: Some("#6e5cf6".into()),
+            link: format!("nimbra://inbox/{name}"),
+        }
+    }
+
+    fn conversation(sender: &str, subject: &str, unread: bool, account: &str) -> Conversation {
+        Conversation {
+            sender: sender.into(),
+            subject: subject.into(),
+            time: "9:30".into(),
+            unread,
+            initials: String::new(),
+            tone: [String::new(), String::new()],
+            link: format!("nimbra://inbox/{account}?thread={sender}"),
+            reply: format!("nimbra://inbox/{account}?thread={sender}&reply"),
+            acts: true,
+            account: Some(self::account(account, "1")),
+        }
+    }
+
+    /// A widget alone in a test window, showing `content`, with a screen reader on.
+    fn heard(
+        app: &mut gpui::TestAppContext,
+        kind: Kind,
+        content: Content,
+    ) -> &mut gpui::VisualTestContext {
+        let (_, cx) = app.add_window_view(|_, _| Widget {
+            kind,
+            app: WeakEntity::new_invalid(),
+            content: Some(content),
+            dark: true,
+            dragged: false,
+            undo_until: None,
+            taken: None,
+            heard: false,
+        });
+        crate::app::a11y_tests::screen_reader_on(cx);
+        cx
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_the_unread_count_as_a_button() {
+        use crate::app::a11y_tests::A11yTree;
+        let mut app = gpui::TestAppContext::single();
+        let content = Content {
+            count: "12".into(),
+            caption: t!("widgets-unread").to_string(),
+            ..Content::default()
+        };
+        let cx = heard(&mut app, Kind::Unread, content);
+        let tree = A11yTree::of(cx);
+        let unread = tree.expect("Button", &t!("widgets-unread-count", count = "12"));
+        assert!(
+            unread.actions().contains(&"Click"),
+            "{:?}",
+            unread.actions()
+        );
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_each_account_with_its_unread_mail() {
+        use crate::app::a11y_tests::A11yTree;
+        let mut app = gpui::TestAppContext::single();
+        let content = Content {
+            title: t!("widgets-accounts").to_string(),
+            accounts: vec![account("Gmail", "3"), account("iCloud", "0")],
+            ..Content::default()
+        };
+        let cx = heard(&mut app, Kind::Accounts, content);
+        let tree = A11yTree::of(cx);
+        let group = tree.expect("Group", &t!("widgets-accounts"));
+        tree.expect("Heading", &t!("widgets-accounts"));
+        let said = |name: &str, count: &str| {
+            crate::a11y::spoken_join([name, &*t!("widgets-unread-count", count = count)])
+        };
+        let gmail = tree.expect("Button", &said("Gmail", "3"));
+        tree.expect("Button", &said("iCloud", "0"));
+        assert!(tree.descendants(&group).iter().any(|n| n.key == gmail.key));
+        assert!(gmail.actions().contains(&"Click"), "{:?}", gmail.actions());
+    }
+
+    /// The Inbox widget is a list of conversations, each with its buttons; Done says what
+    /// was done and offers Undo, which a screen reader can press too.
+    #[test]
+    fn a_screen_reader_reads_the_inbox_widget_and_presses_done_and_undo() {
+        use crate::app::a11y_tests::{A11yTree, press};
+        let mut app = gpui::TestAppContext::single();
+        let (title, caption) = (
+            t!("widgets-inbox").to_string(),
+            t!("widgets-unread-count", count = "1").to_string(),
+        );
+        let mut content = Content {
+            title: title.clone(),
+            caption: caption.clone(),
+            unread: t!("list-row-unread-a11y").to_string(),
+            done: "Done".into(),
+            reply: "Reply".into(),
+            undo: "Undo".into(),
+            waiting: t!("widgets-gatekeeper", n = 2).to_string(),
+            ..Content::default()
+        };
+        content.list.conversations = vec![
+            conversation("Ana", "Lunch", true, "Gmail"),
+            conversation("Jonah", "Roadmap", false, "iCloud"),
+        ];
+        let cx = heard(&mut app, Kind::Inbox, content);
+        let tree = A11yTree::of(cx);
+        tree.expect("Group", &title);
+        tree.expect("Heading", &crate::a11y::spoken_join([&title, &caption]));
+        tree.expect("Button", &t!("widgets-gatekeeper", n = 2));
+        let list = tree.expect("List", &title);
+        let rows = tree.children(&list);
+        assert_eq!(rows.len(), 2, "{}", tree.dump());
+        assert!(rows.iter().all(|row| row.role() == "ListItem"));
+        let row = |sender: &str, subject: &str| {
+            t!(
+                "list-row-a11y",
+                sender = sender,
+                subject = subject,
+                time = "9:30"
+            )
+            .to_string()
+        };
+        let unread = t!("list-row-unread-a11y").to_string();
+        let ana = crate::a11y::spoken_join([&unread, &row("Ana", "Lunch"), "Gmail"]);
+        assert_eq!(rows[0].label(), Some(ana.as_str()));
+        // Read mail is not called unread.
+        let jonah = crate::a11y::spoken_join([&row("Jonah", "Roadmap"), "iCloud"]);
+        assert_eq!(rows[1].label(), Some(jonah.as_str()));
+        assert_eq!(
+            (rows[0].position_in_set(), rows[0].size_of_set()),
+            (Some(1), Some(2))
+        );
+        let buttons: Vec<_> = (tree.children(&rows[0]).iter())
+            .filter(|node| node.role() == "Button")
+            .map(|node| node.label().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(buttons, ["Reply", "Done"]);
+        assert!(tree.find("Button", "Undo").is_none());
+
+        let done = (tree.children(&rows[0]).into_iter())
+            .find(|node| node.label() == Some("Done"))
+            .expect("Done");
+        press(cx, &done);
+        cx.run_until_parked();
+        let tree = A11yTree::of(cx);
+        let said = tree.expect("Status", &crate::a11y::spoken_join(["Done", "Ana"]));
+        assert!(said.live().is_some(), "{}", tree.dump());
+        assert_eq!(tree.children(&tree.expect("List", &title)).len(), 1);
+
+        press(cx, &tree.expect("Button", "Undo"));
+        cx.run_until_parked();
+        let tree = A11yTree::of(cx);
+        assert_eq!(tree.children(&tree.expect("List", &title)).len(), 2);
+        assert!(tree.with_role("Status").is_empty(), "{}", tree.dump());
     }
 
     /// A widget turned on before it could be kept on top is behind the other windows, as it
