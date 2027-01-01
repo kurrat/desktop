@@ -672,6 +672,252 @@ fn undo_of_a_move_of_what_was_all_in_the_folder_takes_nothing_out_of_it() {
     assert_eq!(on_row(&nimbra, cx, "t1"), ["INBOX", "Label_9"]);
 }
 
+/// Found by a search, mail that is in the inbox leaves it as it moves, as from the inbox's
+/// own list: it was only put in the folder too, and stayed in the inbox without a word.
+#[test]
+fn a_move_from_a_search_takes_the_mail_out_of_the_inbox() {
+    let fake = partly_filed(&[&["INBOX"]]);
+    let mut app = gpui::TestAppContext::single();
+    let (_one, nimbra, cx) = signed_in(&mut app, fake.clone());
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("t1".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    assert!(nimbra.read_with(cx, |n, _| n.mailbox.base() == View::Search));
+    assert_eq!(rows(&nimbra, cx), ["t1"]);
+    open_the_top(cx);
+    move_to_work(&nimbra, cx);
+    cx.run_until_parked();
+    assert_eq!(each_of(&fake, "t1"), [["Label_9"]]);
+    assert!(nimbra.read_with(cx, |n, _| n.can_undo()));
+    cx.simulate_keystrokes("z");
+    cx.run_until_parked();
+    assert_eq!(each_of(&fake, "t1"), [["INBOX"]]);
+}
+
+/// The mail of an account that keeps folders, found by a search: `t1` in the inbox, `t2`
+/// in the folder Work, `t3` in Sent, `t4` in Archive. Old is a folder to move them to.
+fn found_in_folders<'a>(
+    app: &'a mut gpui::TestAppContext,
+) -> (
+    crate::app::app_tests::OneApp,
+    Arc<Fake>,
+    Entity<Nimbra>,
+    &'a mut VisualTestContext,
+) {
+    let fake = Fake::new("me@imap.example");
+    for (id, name) in [(WORK, "Work"), (OLD, "Old")] {
+        fake.labels.lock().unwrap().push(mail::Label::new(id, name));
+    }
+    fake.add_message("t1", "m1", &["INBOX"], 3_000);
+    fake.add_message("t2", "m1", &[WORK], 2_000);
+    fake.add_message("t3", "m1", &["SENT"], 1_000);
+    fake.add_message("t4", "m1", &["ARCHIVE"], 500);
+    let (one, ids, nimbra, cx) = launched_with(app, std::slice::from_ref(&fake));
+    assert!(nimbra.read_with(cx, |n, _| n.has_folders(&ids[0])));
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("Subject".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    assert!(nimbra.read_with(cx, |n, _| n.mailbox.base() == View::Search));
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4"]);
+    (one, fake, nimbra, cx)
+}
+
+const WORK: &str = "f576f726b";
+const OLD: &str = "f4f6c64";
+
+/// The row of thread `id` becomes the one acted on.
+fn select_thread(nimbra: &Entity<Nimbra>, cx: &mut VisualTestContext, id: &str) {
+    nimbra.update(cx, |n, cx| {
+        let row = n.mails.iter().position(|m| m.id.as_deref() == Some(id));
+        n.picked.clear();
+        n.selected = row.expect("listed");
+        cx.notify();
+    });
+}
+
+/// Found by a search in another folder, a conversation leaves that folder as it moves: it
+/// is off the list, in the new folder alone, and Undo puts it back where it was.
+#[test]
+fn a_move_from_a_search_takes_the_mail_out_of_its_folder() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, fake, nimbra, cx) = found_in_folders(&mut app);
+    select_thread(&nimbra, cx, "t2");
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(each_of(&fake, "t2"), [[OLD]]);
+    assert_eq!(rows(&nimbra, cx), ["t1", "t3", "t4"]);
+    undo(&nimbra, cx);
+    assert_eq!(each_of(&fake, "t2"), [[WORK]]);
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4"]);
+}
+
+/// Several found in different places move together, each out of its own, and one Undo
+/// puts them all back; what is done leaves the Archive folder. One in no place to leave
+/// (Sent) gets the folder too and stays.
+#[test]
+fn a_move_from_a_search_takes_each_conversation_out_of_where_it_is() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, fake, nimbra, cx) = found_in_folders(&mut app);
+    nimbra.update(cx, |n, cx| {
+        n.picked = (0..4).collect();
+        cx.notify();
+    });
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(each_of(&fake, "t1"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t2"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t3"), [["SENT", OLD]]);
+    assert_eq!(each_of(&fake, "t4"), [[OLD]]);
+    assert_eq!(rows(&nimbra, cx), ["t3"]);
+    undo(&nimbra, cx);
+    assert_eq!(each_of(&fake, "t1"), [["INBOX"]]);
+    assert_eq!(each_of(&fake, "t2"), [[WORK]]);
+    assert_eq!(each_of(&fake, "t4"), [["ARCHIVE"]]);
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4"]);
+}
+
+/// Several found in the inbox move as from the inbox's own list: none is left picked, and
+/// the next action has a row to act on.
+#[test]
+fn a_move_of_several_from_a_search_leaves_nothing_picked() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, fake, nimbra, cx) = found_in_folders(&mut app);
+    fake.add_message("t5", "m1", &["INBOX"], 2_500);
+    nimbra.update(cx, |n, cx| n.run_search(cx));
+    cx.run_until_parked();
+    assert_eq!(rows(&nimbra, cx), ["t1", "t5", "t2", "t3", "t4"]);
+    nimbra.update(cx, |n, cx| {
+        n.picked = (0..2).collect();
+        cx.notify();
+    });
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(each_of(&fake, "t1"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t5"), [[OLD]]);
+    assert_eq!(rows(&nimbra, cx), ["t2", "t3", "t4"]);
+    let (picked, targets) = nimbra.read_with(cx, |n, _| (n.picked.len(), n.targets()));
+    assert_eq!((picked, targets.len()), (0, 1));
+    // Two of different places: nothing picked after either, and one Undo for both.
+    nimbra.update(cx, |n, cx| {
+        let at = |id: &str| n.mails.iter().position(|m| m.id.as_deref() == Some(id));
+        n.picked = [at("t2"), at("t4")].into_iter().flatten().collect();
+        cx.notify();
+    });
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(rows(&nimbra, cx), ["t3"]);
+    let (picked, targets) = nimbra.read_with(cx, |n, _| (n.picked.len(), n.targets()));
+    assert_eq!((picked, targets.len()), (0, 1));
+    undo(&nimbra, cx);
+    assert_eq!(rows(&nimbra, cx), ["t2", "t3", "t4"]);
+    assert_eq!(each_of(&fake, "t2"), [[WORK]]);
+    assert_eq!(each_of(&fake, "t4"), [["ARCHIVE"]]);
+}
+
+/// A tag is no place: what is done gets it and stays in Archive. And in Sent, a move is
+/// as it was: the label, and the row stays.
+#[test]
+fn a_move_from_a_search_to_a_tag_leaves_the_archive_alone() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, fake, nimbra, cx) = found_in_folders(&mut app);
+    let tag = mail::Label::tag("k74726176656c", "Travel");
+    fake.labels.lock().unwrap().push(tag);
+    nimbra.update(cx, |n, cx| n.refresh_labels(true, cx));
+    cx.run_until_parked();
+    select_thread(&nimbra, cx, "t4");
+    move_into(&nimbra, cx, "k74726176656c");
+    assert_eq!(each_of(&fake, "t4"), [["ARCHIVE", "k74726176656c"]]);
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4"]);
+    go_to(&nimbra, cx, View::Sent);
+    cx.run_until_parked();
+    select_thread(&nimbra, cx, "t3");
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(each_of(&fake, "t3"), [["SENT", OLD]]);
+    assert_eq!(rows(&nimbra, cx), ["t3"]);
+}
+
+/// Where labels are no places (Gmail's), one found outside the inbox only gets the label,
+/// and that is said: nothing is moved without a word.
+#[test]
+fn a_move_from_a_search_says_when_it_only_labels() {
+    let fake = partly_filed(&[&["Label_8"]]);
+    fake.labels
+        .lock()
+        .unwrap()
+        .push(mail::Label::new("Label_8", "Old"));
+    let mut app = gpui::TestAppContext::single();
+    let (_one, nimbra, cx) = signed_in(&mut app, fake.clone());
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("t1".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    select_thread(&nimbra, cx, "t1");
+    move_to_work(&nimbra, cx);
+    cx.run_until_parked();
+    assert_eq!(each_of(&fake, "t1"), [["Label_8", "Label_9"]]);
+    assert_eq!(rows(&nimbra, cx), ["t1"]);
+    let said = nimbra.read_with(cx, |n, _| n.notice.clone());
+    assert_eq!(said, Some(t!("labels-labelled", name = "Work")));
+}
+
+/// Under All inboxes a search lists every account's mail: a conversation of an account that
+/// is not the one shown leaves its own inbox as it moves, and the other account is left alone.
+#[test]
+fn a_move_from_a_search_under_all_inboxes_is_made_in_the_rows_own_account() {
+    let servers = [Fake::new("me@work.example"), Fake::new("me@home.example")];
+    servers[0].add_message("w1", "m1", &["INBOX"], 2_000);
+    servers[1].add_message("h1", "m1", &["INBOX"], 1_000);
+    let work = mail::Label::new("Label_9", "Work");
+    servers[1].labels.lock().unwrap().push(work.clone());
+    let mut app = gpui::TestAppContext::single();
+    let (_one, ids, nimbra, cx) =
+        launched_after(&mut app, &servers, |ids| left_on_all_inboxes(&ids[0]));
+    nimbra.update(cx, |n, cx| {
+        n.learn_label(&ids[1], work);
+        n.search
+            .update(cx, |input, cx| input.set("Subject".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    assert!(nimbra.read_with(cx, |n, _| n.mailbox.base() == View::Search));
+    select_thread(&nimbra, cx, "h1");
+    move_to_work(&nimbra, cx);
+    cx.run_until_parked();
+    assert_eq!(each_of(&servers[1], "h1"), [["Label_9"]]);
+    assert_eq!(each_of(&servers[0], "w1"), [["INBOX"]]);
+    assert_eq!(rows(&nimbra, cx), ["w1"]);
+    undo(&nimbra, cx);
+    assert_eq!(each_of(&servers[1], "h1"), [["INBOX"]]);
+}
+
+/// A conversation with a message in the folder already and another in no place to leave
+/// still gets the folder on the rest, as before, and that is said.
+#[test]
+fn a_move_from_a_search_labels_the_rest_of_one_partly_in_the_folder() {
+    let fake = partly_filed(&[&["Label_9"], &["SENT"]]);
+    let mut app = gpui::TestAppContext::single();
+    let (_one, nimbra, cx) = signed_in(&mut app, fake.clone());
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("t1".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    select_thread(&nimbra, cx, "t1");
+    move_to_work(&nimbra, cx);
+    cx.run_until_parked();
+    assert_eq!(
+        each_of(&fake, "t1"),
+        [vec!["Label_9"], vec!["Label_9", "SENT"]]
+    );
+    let said = nimbra.read_with(cx, |n, _| n.notice.clone());
+    assert_eq!(said, Some(t!("labels-labelled", name = "Work")));
+}
+
 /// The server does not say which messages were there: off the whole conversation. One with
 /// none there before is not asked about.
 #[test]
