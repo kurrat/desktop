@@ -168,6 +168,111 @@ fn senders(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext, lines: &[S
 }
 
 #[test]
+fn trash_activity_leaves_the_subscriptions_controls_clear() {
+    use crate::app::a11y_tests::{A11yTree, redraw, screen_reader_on};
+    use crate::app::menus::{Floating, OWN_WINDOW};
+
+    for own_window in [false, true] {
+        OWN_WINDOW.set(own_window);
+        let mut app = gpui::TestAppContext::single();
+        let (_one, nimbra, cx) = signed_in(&mut app, inbox());
+        screen_reader_on(cx);
+        page(&nimbra, cx, "https://list.example/u");
+        click(cx, "subscription-pick deals@city.example");
+        let buttons = [
+            "subscriptions-pick-none",
+            "subscriptions-keep",
+            "subscriptions-ask",
+        ];
+        let before = buttons.map(|id| cx.debug_bounds(id).expect("a footer button"));
+        // The activity is already showing when the subscriptions page opens.
+        nimbra.update(cx, |n, cx| n.close_subscriptions(cx));
+        redraw(cx);
+        nimbra.update(cx, |n, cx| {
+            let job = n.jobs.begin(
+                queue::Kind::Change(mail::Change::Trash),
+                [(n.account_id.as_str(), "t1"), (n.account_id.as_str(), "t2")],
+                0,
+            );
+            n.jobs.fresh = Some(job.expect("a bulk trash action"));
+            n.offer_undo(t!("actions-removed-trash"), cx);
+        });
+        let unlifted_y = nimbra.read_with(cx, |n, _| {
+            match n.undo_window.as_ref().expect("the activity") {
+                Floating::Window { origin, .. } => Some(origin.y),
+                Floating::Inline { .. } => None,
+            }
+        });
+        assert_eq!(unlifted_y.is_some(), own_window);
+        page(&nimbra, cx, "https://list.example/u");
+        redraw(cx);
+
+        let tree = A11yTree::of(cx);
+        let scale = cx.update(|window, _| window.scale_factor());
+        let popup_bottom = nimbra.read_with(cx, |n, _| {
+            match n.undo_window.as_ref().expect("the activity") {
+                Floating::Window {
+                    main_anchor,
+                    origin,
+                    ..
+                } => {
+                    let ((_, height), _) = main_anchor.expect("the main window's activity");
+                    Some(origin.y + to_screen(height + menus::MENU_MARGIN))
+                }
+                Floating::Inline { .. } => None,
+            }
+        });
+        assert_eq!(popup_bottom.is_some(), own_window);
+        let bottom = if let Some(bottom) = popup_bottom {
+            cx.update(|window, _| {
+                // The native route establishes the pop-up's screen origin.
+                let bottom = bottom - window.bounds().top();
+                f64::from(f32::from(bottom) * scale)
+            })
+        } else {
+            let activity = t!(
+                "queue-pill-one",
+                title = t!("actions-menu-move-to-trash"),
+                done = 0,
+                total = 2
+            );
+            tree.expect("Status", &activity).bounds().unwrap()[3]
+        };
+        let selected = t!("subscriptions-picked-senders", n = 1);
+        assert!(tree.expect("Status", &selected).bounds().unwrap()[1] >= bottom);
+        for (id, before) in buttons.into_iter().zip(before) {
+            let after = cx.debug_bounds(id).expect("a footer button");
+            assert_eq!(after, before, "{id} moved when activity appeared");
+            assert!(f64::from(f32::from(after.top()) * scale) >= bottom, "{id}");
+        }
+        click(cx, "subscriptions-pick-none");
+        nimbra.read_with(cx, |n, _| {
+            assert!(n.subscriptions.picked.is_empty());
+            assert_eq!(n.bottom_notice_clearance, 0.);
+        });
+        click(cx, "subscription-pick deals@city.example");
+        redraw(cx);
+        nimbra.read_with(cx, |n, _| {
+            assert!(n.bottom_notice_clearance > 0.);
+            if let Floating::Window { origin, .. } = n.undo_window.as_ref().expect("the activity") {
+                assert!(origin.y < unlifted_y.expect("own window"));
+            }
+        });
+        nimbra.update(cx, |n, cx| n.close_subscriptions(cx));
+        redraw(cx);
+        nimbra.read_with(cx, |n, _| {
+            assert_eq!(n.bottom_notice_clearance, 0.);
+            let closed_y = match n.undo_window.as_ref().expect("the activity") {
+                Floating::Window { origin, .. } => Some(origin.y),
+                Floating::Inline { .. } => None,
+            };
+            assert_eq!(closed_y, unlifted_y);
+        });
+    }
+    OWN_WINDOW.set(false);
+}
+
+#[test]
 fn old_emails_are_archived_only_once_the_list_says_yes() {
     let link = "https://list.example/u";
     let fake = inbox();

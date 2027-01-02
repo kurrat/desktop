@@ -1672,6 +1672,35 @@ impl Nimbra {
         // Read again with no one found, it goes on saying so.
         let loading = shown.is_empty() && page.read_at.is_none();
         let none = shown.is_empty() && !loading;
+        let footer = self.subscriptions_bar(t, cx).map(|bar| {
+            div()
+                .border_t_1()
+                .border_color(t.border)
+                .bg(t.raised)
+                .child(within(div()).child(bar))
+        });
+        let owner = cx.weak_entity();
+        let clearance = self.bottom_notice_clearance;
+        // Measure the footer after its text and buttons have wrapped.
+        let measure = gpui::canvas(
+            move |bounds, window, cx| {
+                let height = from_screen(bounds.size.height);
+                if height > 0. || clearance > 0. {
+                    window.defer(cx, move |_, cx| {
+                        owner
+                            .update(cx, |this, cx| {
+                                if this.subscriptions.is_open() && !this.in_empty_space() {
+                                    this.place_bottom_notices(height, cx);
+                                }
+                            })
+                            .ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
         div()
             .id("subscriptions")
             .role(Role::Main)
@@ -1726,14 +1755,7 @@ impl Nimbra {
                     })
                     .child(div().flex_none().h(dp(28.))),
             )
-            .children(self.subscriptions_bar(t, cx).map(|bar| {
-                div()
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(t.border)
-                    .bg(t.raised)
-                    .child(within(div()).child(bar))
-            }))
+            .child(div().relative().flex_none().children(footer).child(measure))
             .into_any_element()
     }
 

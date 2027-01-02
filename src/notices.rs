@@ -405,7 +405,8 @@ impl Nimbra {
     /// a live region is said from the window that has it. Drawn in the main window (Linux),
     /// the notice is its own live region, so nothing is added and nothing is said twice.
     pub(crate) fn notice_echo(&self) -> Option<gpui::AnyElement> {
-        if !crate::a11y::listening() || !matches!(self.notice_window, Some(Floating::Window(_))) {
+        if !crate::a11y::listening() || !matches!(self.notice_window, Some(Floating::Window { .. }))
+        {
             return None;
         }
         let text = self.notice_shown.clone()?;
@@ -419,7 +420,7 @@ impl Nimbra {
     /// The Undo pill's words, said from the main window when the pill is a pop-up of its own
     /// (macOS, Windows), politely; drawn in the main window, it says them itself.
     pub(crate) fn undo_echo(&self) -> Option<gpui::AnyElement> {
-        if !crate::a11y::listening() || !matches!(self.undo_window, Some(Floating::Window(_))) {
+        if !crate::a11y::listening() || !matches!(self.undo_window, Some(Floating::Window { .. })) {
             return None;
         }
         Some(said("undo-said", self.undo_said.clone()?, false))

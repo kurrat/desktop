@@ -1855,6 +1855,8 @@ pub struct Nimbra {
     /// The message window at the bottom (floats above the email, which is a native view)
     /// and the message it shows.
     notice_window: Option<menus::Floating<NoticeToast>>,
+    /// Height of fixed controls below the main window's notices, in design points.
+    bottom_notice_clearance: f32,
     /// A newer Nimbra, downloaded and checked, waiting to replace this one (`update.rs`).
     update_ready: Option<String>,
     /// Linux: a newer Nimbra the system can install, once asked to (`update_linux.rs`).
@@ -3116,6 +3118,7 @@ impl Nimbra {
             file_pictures: Default::default(),
             settings_file: Default::default(),
             notice_window: None,
+            bottom_notice_clearance: 0.,
             suggest_window: None,
             contacts_scans: HashSet::new(),
             update_ready: crate::update::staged(),
@@ -6973,6 +6976,9 @@ impl Nimbra {
                     this.refit_zoom(cx);
                 }
                 this.display = display;
+                if this.bottom_notice_clearance > 0. {
+                    this.place_bottom_notices(this.bottom_notice_clearance, cx);
+                }
                 // The desktop picture stays where it is on screen (`wallpaper_windows`).
                 #[cfg(target_os = "windows")]
                 if !crate::display_prefs::opaque_sidebar() {
@@ -7308,6 +7314,20 @@ impl Nimbra {
         .min();
         crate::ui::redraw_at(at, &mut self.line_timer, cx);
         self.frame = Some(crate::csd::content_bounds(window));
+        if self.bottom_notice_clearance > 0.
+            && (!self.subscriptions.is_open() || self.in_empty_space())
+        {
+            let owner = cx.weak_entity();
+            window.defer(cx, move |_, cx| {
+                owner
+                    .update(cx, |this, cx| {
+                        if !this.subscriptions.is_open() || this.in_empty_space() {
+                            this.place_bottom_notices(0., cx);
+                        }
+                    })
+                    .ok();
+            });
+        }
         // The update's progress stays on screen while Nimbra is the app in use. Asked of the
         // app, not of its key window: opening or clicking the card itself moves the key
         // window for a moment, and the card would close under the pointer, then reopen.
