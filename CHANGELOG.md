@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- **Bulk actions in All inboxes go to your accounts in batches.** Marking, starring, archiving or deleting a selection that mixes several accounts used to reach the servers one conversation at a time whenever accounts alternated in the list. Each account's changes now go in batches of up to a hundred, as in a single account's inbox. Thanks, [sb4m](https://github.com/sb4m).
 - **Picking a Trash or Spam folder says nothing is deleted right away.** The confirmation dialog in Settings now makes clear that nothing is deleted until Trash or Spam is emptied later. Thanks, [kwinchester531](https://github.com/kwinchester531).
 - **Menus open where you click on GNOME.** In a floating window on Wayland, menus opened slightly below and to the right of the pointer or their button, and a right-click menu near the bottom could be cut off past the window's edge. Thanks, [Snehit70](https://github.com/Snehit70).
 - **The hidden sidebar slides out at the window's left edge on GNOME.** In a floating window on Wayland, moving the pointer to the left edge didn't reveal it unless you went past the window, so it couldn't open when the window sat against the left side of the screen. Thanks, [Snehit70](https://github.com/Snehit70).
