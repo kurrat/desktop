@@ -500,6 +500,60 @@ pub(super) struct Suggest {
     pub(super) selected: usize,
 }
 
+/// Only the composer offers my own addresses. Their names come from Settings,
+/// never from mail someone else sent me.
+fn suggest_own_addresses(
+    settings: &crate::settings::Settings,
+    token: &str,
+    present: &[String],
+    people: &mut Vec<mail::Person>,
+) {
+    use crate::contacts::{SHOWN, fold, matches};
+
+    let token = fold(token);
+    if token.is_empty() {
+        return;
+    }
+    // A whole mailbox name or nickname comes first. For a prefix, keep the
+    // usual order of contacts and leave one place for my own address.
+    let mut exact = 0;
+    let mut prefix = people.len().min(SHOWN - 1);
+    for account in settings.space_accounts() {
+        let primary = (&account.email, &account.name, account.nickname.as_str());
+        let aliases = account.aliases.iter().map(|a| (&a.address, &a.name, ""));
+        for (address, name, nickname) in std::iter::once(primary).chain(aliases) {
+            if !mail::is_address(address)
+                || present.iter().any(|a| a.eq_ignore_ascii_case(address))
+                || people
+                    .iter()
+                    .any(|p| p.address.eq_ignore_ascii_case(address))
+            {
+                continue;
+            }
+            let person = mail::Person {
+                address: address.clone(),
+                name: name.clone(),
+            };
+            let nickname = fold(nickname);
+            if !nickname.starts_with(&token) && !matches(&person, &token) {
+                continue;
+            }
+            let local = address.split_once('@').map_or("", |(local, _)| local);
+            if nickname == token || local.eq_ignore_ascii_case(&token) {
+                people.insert(exact, person);
+                exact += 1;
+            } else if prefix < SHOWN {
+                people.insert(prefix, person);
+            }
+            prefix += 1;
+            people.truncate(SHOWN);
+            if exact == SHOWN {
+                return;
+            }
+        }
+    }
+}
+
 /// Something to do once a composer's draft is saved.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum After {
@@ -5847,7 +5901,8 @@ impl Nimbra {
                                 .map(|chip| mail::address_of(chip).to_lowercase()),
                         )
                         .collect();
-                    let people = self.match_contacts(&token, &present);
+                    let mut people = self.match_contacts(&token, &present);
+                    suggest_own_addresses(&self.settings, &token, &present, &mut people);
                     (!people.is_empty()).then_some(Suggest {
                         field,
                         people,
@@ -10070,6 +10125,63 @@ fn spaced(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::app_tests::account;
+
+    #[test]
+    fn my_address_leaves_regular_contacts_first_until_the_mailbox_name_matches() {
+        use crate::contacts::SHOWN;
+
+        let settings = crate::settings::Settings {
+            accounts: vec![account("a", "blog@example.com", None)],
+            ..Default::default()
+        };
+        let mut people: Vec<_> = (0..SHOWN)
+            .map(|i| mail::Person {
+                name: String::new(),
+                address: format!("blog{i}@example.com"),
+            })
+            .collect();
+        let mut prefix = people.clone();
+        suggest_own_addresses(&settings, "blo", &[], &mut prefix);
+        assert_eq!(&prefix[..SHOWN - 1], &people[..SHOWN - 1]);
+        assert_eq!(prefix[SHOWN - 1].address, "blog@example.com");
+        assert_eq!(prefix.len(), SHOWN);
+
+        suggest_own_addresses(&settings, "blog", &[], &mut people);
+        assert_eq!(people[0].address, "blog@example.com");
+        assert_eq!(&people[1..], &prefix[..SHOWN - 1]);
+    }
+
+    #[test]
+    fn only_enabled_addresses_in_this_space_are_suggested_once() {
+        let mut settings = crate::settings::Settings {
+            accounts: vec![
+                account("a", "me@example.com", None),
+                account("b", "BLOG@example.com", None),
+                account("c", "blocked@example.com", None),
+                account("d", "blue@example.com", None),
+            ],
+            ..Default::default()
+        };
+        settings.accounts[0]
+            .add_alias("blog@example.com", "Editor")
+            .unwrap();
+        settings.off_accounts.insert("c".into());
+        let work = settings.add_space("Home", "Work", None, None);
+        settings.set_account_space("d", &work);
+
+        let mut people = Vec::new();
+        suggest_own_addresses(&settings, "bl", &[], &mut people);
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].name, "Editor");
+        assert_eq!(people[0].address, "blog@example.com");
+
+        settings.switch_space(&work);
+        let mut people = Vec::new();
+        suggest_own_addresses(&settings, "bl", &[], &mut people);
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].address, "blue@example.com");
+    }
 
     #[test]
     fn a_dragged_recipient_moves_to_the_field_it_is_dropped_on() {

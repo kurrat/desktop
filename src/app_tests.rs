@@ -5792,6 +5792,53 @@ fn pills(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext) -> [Vec<Stri
 }
 
 #[test]
+fn the_composer_suggests_my_own_addresses_only_once_across_recipient_fields() {
+    use super::a11y_tests::{A11yTree, redraw, screen_reader_on};
+
+    let mut app = gpui::TestAppContext::single();
+    let servers = [
+        server_with("me@example.com", "t1"),
+        server_with("blog@example.com", "t2"),
+    ];
+    let (_one, _, nimbra, cx) = launched_with(&mut app, &servers);
+    nimbra.update(cx, |n, _| {
+        let account = &mut n.settings.accounts[0];
+        account.set_nickname("Privé");
+        account.add_alias("notes@example.com", "Notes").unwrap();
+    });
+    screen_reader_on(cx);
+    cx.simulate_keystrokes("c");
+    cx.simulate_input("blog");
+    redraw(cx);
+    let said = t!(
+        "compose-suggestion-address-a11y",
+        address = "blog@example.com",
+        position = 1usize,
+        count = 1usize
+    );
+    A11yTree::of(cx).expect("Status", &said);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(pills(&nimbra, cx)[0], ["blog@example.com"]);
+
+    cx.simulate_keystrokes("alt-t");
+    cx.simulate_input("NOTES");
+    cx.simulate_keystrokes("enter tab");
+    assert_eq!(pills(&nimbra, cx)[1], ["notes@example.com"]);
+    cx.simulate_input("prive");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(pills(&nimbra, cx)[2], ["me@example.com"]);
+
+    cx.simulate_input("BLOG");
+    nimbra.read_with(cx, |n, _| {
+        assert!(n.compose.as_ref().unwrap().suggest.is_none());
+        assert!(
+            n.match_contacts("blog", &[]).is_empty(),
+            "search stays unchanged"
+        );
+    });
+}
+
+#[test]
 fn reply_all_in_the_composer_adds_everyone_and_reply_takes_out_only_those() {
     let fake = inbox();
     let mut app = gpui::TestAppContext::single();
@@ -8748,4 +8795,17 @@ fn all_inboxes_lists_each_category_of_the_accounts_that_have_it() {
         assert!(n.every_mode(), "still every account's sidebar");
         assert_eq!(n.every_count(people).as_deref(), Some("2"));
     });
+}
+
+/// Something read off the main thread posts an event (`smart_mailboxes::load`), in this
+/// test or another: no app of the tests may be woken by it, on a thread not its own.
+#[gpui::test]
+fn an_event_posted_from_another_thread_wakes_no_app_of_the_tests(app: &mut gpui::TestAppContext) {
+    let server = Fake::new("me@example.com");
+    let (_one, _ids, _nimbra, cx) = launched_with(app, &[server]);
+    cx.run_until_parked();
+    std::thread::spawn(|| crate::integration::post(crate::integration::Event::SmartMailboxes))
+        .join()
+        .expect("posted");
+    cx.run_until_parked();
 }
