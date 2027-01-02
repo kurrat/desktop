@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- **Move to from search results, Starred, Done and All Mail moves mail out of where it is.** Moving conversations from those lists now takes them out of the inbox (or out of their folder or Archive on folder-based accounts) with Undo, instead of only adding the folder, and says when a conversation was only labelled. Thanks, [kurrat](https://github.com/kurrat).
 - **Menus open where you click on GNOME.** In a floating window on Wayland, menus opened slightly below and to the right of the pointer or their button, and a right-click menu near the bottom could be cut off past the window's edge. Thanks, [Snehit70](https://github.com/Snehit70).
 - **The hidden sidebar slides out at the window's left edge on GNOME.** In a floating window on Wayland, moving the pointer to the left edge didn't reveal it unless you went past the window, so it couldn't open when the window sat against the left side of the screen. Thanks, [Snehit70](https://github.com/Snehit70).
 - **A renamed label or tag shows in the sidebar at once.** Renaming a label, folder or tag updates the sidebar right away (rolling back if the server refuses) and keeps renamed tags on their conversations without re-animating. Thanks, [kwinchester531](https://github.com/kwinchester531).
