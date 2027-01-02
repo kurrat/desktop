@@ -7967,21 +7967,31 @@ pub(super) struct Gathered {
 /// requests, few enough that each batch answers quickly and the list moves as they land.
 pub(super) const BATCH: usize = 100;
 
-/// The gathered changes in batches for `Step::run_all`, in order: each a run of one
-/// account's same change, a thread at most once, `BATCH` at most.
+/// The gathered changes in batches for `Step::run_all`: each one account's same change, a
+/// thread at most once, `BATCH` at most. A thread's own changes stay in the order they were
+/// made; between threads it does not matter, so those of accounts listed together (All
+/// inboxes), or a change and the one that goes with it, still go a batch at a time.
 fn batches(gathered: Vec<Gathered>) -> Vec<Vec<Gathered>> {
     let mut batches: Vec<Vec<Gathered>> = Vec::new();
+    // The batch each account's change is being added to, and the last one each thread is in.
+    let mut open = HashMap::new();
+    let mut last: HashMap<(String, String), usize> = HashMap::new();
     for g in gathered {
-        let joins = batches.last().is_some_and(|batch| {
-            batch.len() < BATCH
-                && batch[0].account == g.account
-                && batch[0].change == g.change
-                && !batch.iter().any(|b| b.id == g.id)
-        });
-        match batches.last_mut() {
-            Some(batch) if joins => batch.push(g),
-            _ => batches.push(vec![g]),
+        let change = std::mem::discriminant(&g.change);
+        let of = open
+            .entry((g.account.clone(), change))
+            .or_insert(usize::MAX);
+        let thread = (g.account.clone(), g.id.clone());
+        let joins = batches
+            .get(*of)
+            .is_some_and(|batch| batch.len() < BATCH && batch[0].change == g.change)
+            && last.get(&thread).is_none_or(|last| *last < *of);
+        if !joins {
+            *of = batches.len();
+            batches.push(Vec::new());
         }
+        last.insert(thread, *of);
+        batches[*of].push(g);
     }
     batches
 }
@@ -8005,7 +8015,7 @@ mod batch_tests {
     use nimbra_core::testing::Fake;
 
     #[test]
-    fn a_selection_goes_in_batches_of_one_account_and_change_each_thread_once_in_order() {
+    fn a_selection_goes_in_batches_of_one_account_and_change_each_thread_once() {
         let client: Arc<mail::Client> = Fake::new("me@example.com");
         let g = |account: &str, id: &str, change| Gathered {
             client: client.clone(),
@@ -8022,10 +8032,6 @@ mod batch_tests {
         gathered.push(g("b", "t0", Unarchive));
         gathered.push(g("b", "t1", Unarchive));
         gathered.push(g("b", "t1", Unarchive));
-        let order: Vec<(String, String)> = gathered
-            .iter()
-            .map(|g| (g.account.clone(), g.id.clone()))
-            .collect();
         let batches = batches(gathered);
         let shape: Vec<(&str, usize, mail::Change)> = batches
             .iter()
@@ -8041,12 +8047,47 @@ mod batch_tests {
                 ("b", 1, Unarchive)
             ]
         );
-        let after: Vec<(String, String)> = batches
+    }
+
+    #[test]
+    fn mail_of_several_accounts_listed_together_still_goes_in_batches() {
+        let client: Arc<mail::Client> = Fake::new("me@example.com");
+        use mail::Change::{Archive, MarkRead, MarkUnread};
+        let g = |account: &str, id: &str, change| Gathered {
+            client: client.clone(),
+            account: account.to_string(),
+            id: id.to_string(),
+            change,
+            removed: false,
+        };
+        let mut gathered = Vec::new();
+        for n in 0..4 {
+            let account = ["a", "b"][n % 2];
+            gathered.push(g(account, &format!("t{n}"), MarkRead));
+            gathered.push(g(account, &format!("t{n}"), Archive));
+        }
+        // After the others, and not among those it takes back.
+        gathered.push(g("a", "t0", MarkUnread));
+        gathered.push(g("a", "t0", MarkRead));
+        let batches = batches(gathered);
+        let shape: Vec<(&str, mail::Change, Vec<&str>)> = batches
             .iter()
-            .flatten()
-            .map(|g| (g.account.clone(), g.id.clone()))
+            .map(|b| {
+                let ids = b.iter().map(|g| g.id.as_str()).collect();
+                (b[0].account.as_str(), b[0].change, ids)
+            })
             .collect();
-        assert_eq!(after, order, "nothing reordered");
+        assert_eq!(
+            shape,
+            [
+                ("a", MarkRead, vec!["t0", "t2"]),
+                ("a", Archive, vec!["t0", "t2"]),
+                ("b", MarkRead, vec!["t1", "t3"]),
+                ("b", Archive, vec!["t1", "t3"]),
+                ("a", MarkUnread, vec!["t0"]),
+                ("a", MarkRead, vec!["t0"]),
+            ]
+        );
     }
 }
 

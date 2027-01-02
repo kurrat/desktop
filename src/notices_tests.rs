@@ -390,7 +390,7 @@ fn a_failure_over_a_message_window_stays_is_said_there_and_esc_there_puts_it_awa
 fn notice_popup(nimbra: &Entity<Nimbra>, cx: &mut VisualTestContext) -> gpui::AnyWindowHandle {
     nimbra
         .read_with(cx, |n, _| match &n.notice_window {
-            Some(Floating::Window(handle)) => Some(gpui::AnyWindowHandle::from(*handle)),
+            Some(Floating::Window { handle, .. }) => Some(gpui::AnyWindowHandle::from(*handle)),
             _ => None,
         })
         .expect("the notice is a pop-up of its own")
@@ -465,7 +465,7 @@ fn in_pop_ups_the_notice_and_the_undo_pill_are_said_from_the_main_window() {
     say(&nimbra, cx, "Labelled Work", false);
     assert!(nimbra.read_with(cx, |n, _| matches!(
         n.notice_window,
-        Some(Floating::Window(_))
+        Some(Floating::Window { .. })
     )));
     redraw(cx);
     let main = A11yTree::of(cx);
@@ -475,7 +475,7 @@ fn in_pop_ups_the_notice_and_the_undo_pill_are_said_from_the_main_window() {
     assert_eq!(said[0].live(), Some("Polite"));
     let handle = nimbra
         .read_with(cx, |n, _| match &n.notice_window {
-            Some(Floating::Window(handle)) => Some(gpui::AnyWindowHandle::from(*handle)),
+            Some(Floating::Window { handle, .. }) => Some(gpui::AnyWindowHandle::from(*handle)),
             _ => None,
         })
         .expect("the notice is a pop-up of its own");
@@ -492,7 +492,7 @@ fn in_pop_ups_the_notice_and_the_undo_pill_are_said_from_the_main_window() {
     redraw(cx);
     assert!(nimbra.read_with(cx, |n, _| matches!(
         n.undo_window,
-        Some(Floating::Window(_))
+        Some(Floating::Window { .. })
     )));
     let main = A11yTree::of(cx);
     let said = labelled(&main, "Archived");

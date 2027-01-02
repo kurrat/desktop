@@ -217,6 +217,24 @@ mod platform {
     pub fn belong(_window: &gpui::Window, _opener: Opener) {}
     pub fn draw_from(_window: &gpui::Window, _origin: gpui::Point<gpui::Pixels>) {}
 
+    pub fn move_to(window: &gpui::Window, origin: gpui::Point<gpui::Pixels>) {
+        let main = MAIN.with(Cell::get) as *mut AnyObject;
+        if main.is_null() || ns_window(window).is_none() {
+            return;
+        }
+        // SAFETY: main thread, with a live main window and pop-up.
+        unsafe {
+            let screen: *mut AnyObject = msg_send![main, screen];
+            if !screen.is_null() {
+                let frame: NSRect = msg_send![screen, frame];
+                // GPUI reports window coordinates from the top left of their display.
+                let x = frame.origin.x + f64::from(f32::from(origin.x));
+                let y = frame.origin.y + frame.size.height - f64::from(f32::from(origin.y));
+                crate::blur::move_to(window, (x, y));
+            }
+        }
+    }
+
     /// Keeps a pop-up on the desktop (Space) it opened on, as the window it belongs to.
     /// GPUI opens pop-ups able to join every Space, so a notice still on screen followed
     /// a swipe to another desktop, without its window. It may still show over Nimbra in
@@ -725,6 +743,14 @@ pub fn held_back() -> bool {
 
 /// Puts a pop-up exactly where it is wanted, on Windows, where one opens a few pixels off.
 pub fn draw_from(window: &gpui::Window, origin: gpui::Point<gpui::Pixels>) {
+    platform::draw_from(window, origin);
+}
+
+/// Moves a main-window pop-up to a new origin in GPUI window coordinates.
+pub fn move_to(window: &gpui::Window, origin: gpui::Point<gpui::Pixels>) {
+    #[cfg(target_os = "macos")]
+    platform::move_to(window, origin);
+    #[cfg(not(target_os = "macos"))]
     platform::draw_from(window, origin);
 }
 
