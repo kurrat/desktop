@@ -773,6 +773,7 @@ fn a_move_from_a_search_takes_each_conversation_out_of_where_it_is() {
     assert_eq!(each_of(&fake, "t3"), [["SENT", OLD]]);
     assert_eq!(each_of(&fake, "t4"), [[OLD]]);
     assert_eq!(rows(&nimbra, cx), ["t3"]);
+    assert_eq!(nimbra.read_with(cx, |n, _| n.notice.clone()), None);
     undo(&nimbra, cx);
     assert_eq!(each_of(&fake, "t1"), [["INBOX"]]);
     assert_eq!(each_of(&fake, "t2"), [[WORK]]);
@@ -916,6 +917,108 @@ fn a_move_from_a_search_labels_the_rest_of_one_partly_in_the_folder() {
     );
     let said = nimbra.read_with(cx, |n, _| n.notice.clone());
     assert_eq!(said, Some(t!("labels-labelled", name = "Work")));
+}
+
+/// Moving a mixed group (`targets_for`) from a search does not open or mark read the next
+/// conversation in the group between parts of the move.
+#[test]
+fn a_mixed_group_move_from_a_search_does_not_mark_the_next_row_read() {
+    let fake = Fake::new("me@imap.example");
+    for (id, name) in [(WORK, "Work"), (OLD, "Old")] {
+        fake.labels.lock().unwrap().push(mail::Label::new(id, name));
+    }
+    fake.add_message("t1", "m1", &["INBOX"], 3_000);
+    fake.add_message("t2", "m1", &[WORK, "UNREAD"], 2_000);
+    fake.add_message("t3", "m1", &["SENT", "UNREAD"], 1_000);
+    let mut app = gpui::TestAppContext::single();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, std::slice::from_ref(&fake));
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("Subject".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2*", "t3*"]);
+    nimbra.update(cx, |n, cx| {
+        n.selected = 0;
+        n.open_selected(cx);
+    });
+    cx.run_until_parked();
+    nimbra.update(cx, |n, cx| {
+        assert_eq!(n.selected, 0);
+        assert!(!n.reader_idle);
+        n.targets_for = Some(vec![0, 1]);
+        n.move_selected(MoveTarget::Label(OLD.into()), cx);
+        n.targets_for = None;
+    });
+    cx.run_until_parked();
+    assert_eq!(each_of(&fake, "t1"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t2"), [["UNREAD", OLD]]);
+    assert!(!asked_of(&fake, "t2").iter().any(|a| a == "MarkRead"));
+    assert_eq!(rows(&nimbra, cx), ["t3*"]);
+    assert!(!asked_of(&fake, "t3").iter().any(|a| a == "MarkRead"));
+    let shown = nimbra.read_with(cx, |n, _| n.mails[n.selected].id.clone());
+    assert_eq!(shown.as_deref(), Some("t3"));
+}
+
+/// Moving three picked conversations across two places (`[INBOX, INBOX, WORK]`) with an
+/// unpicked row left behind clears `picked` and runs `after_removed` once at the end, both
+/// beside the reading pane and in No split.
+#[test]
+fn a_mixed_three_row_move_from_a_search_runs_after_removed_and_clears_picked() {
+    let fake = Fake::new("me@imap.example");
+    for (id, name) in [(WORK, "Work"), (OLD, "Old")] {
+        fake.labels.lock().unwrap().push(mail::Label::new(id, name));
+    }
+    fake.add_message("t1", "m1", &["INBOX"], 4_000);
+    fake.add_message("t2", "m1", &["INBOX"], 3_000);
+    fake.add_message("t3", "m1", &[WORK], 2_000);
+    fake.add_message("t4", "m1", &["SENT", "UNREAD"], 1_000);
+    let mut app = gpui::TestAppContext::single();
+    let (_one, _, nimbra, cx) = launched_with(&mut app, std::slice::from_ref(&fake));
+    nimbra.update(cx, |n, cx| {
+        n.search
+            .update(cx, |input, cx| input.set("Subject".into(), usize::MAX, cx));
+        n.run_search(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4*"]);
+    nimbra.update(cx, |n, cx| {
+        n.selected = 0;
+        n.open_selected(cx);
+    });
+    cx.run_until_parked();
+    nimbra.update(cx, |n, cx| {
+        n.picked = (0..3).collect();
+        cx.notify();
+    });
+    move_into(&nimbra, cx, OLD);
+    assert_eq!(each_of(&fake, "t1"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t2"), [[OLD]]);
+    assert_eq!(each_of(&fake, "t3"), [[OLD]]);
+    // `after_removed` opened row 3 (`t4`) and marked it read, and cleared `picked`.
+    assert_eq!(rows(&nimbra, cx), ["t4"]);
+    assert_eq!(asked_of(&fake, "t4"), ["MarkRead"]);
+    nimbra.read_with(cx, |n, _| {
+        assert!(n.picked.is_empty());
+        assert_eq!(n.mails[n.selected].id.as_deref(), Some("t4"));
+    });
+    undo(&nimbra, cx);
+    assert_eq!(rows(&nimbra, cx), ["t1", "t2", "t3", "t4"]);
+    // In No split, `after_removed` returns to the list as well.
+    nimbra.update(cx, |n, cx| {
+        n.look.no_split = true;
+        n.list_open = false;
+        n.selected = 0;
+        n.picked = (0..3).collect();
+        cx.notify();
+    });
+    move_into(&nimbra, cx, OLD);
+    nimbra.read_with(cx, |n, _| {
+        assert!(n.picked.is_empty());
+        assert!(n.list_fills());
+        assert_eq!(n.mails[n.selected].id.as_deref(), Some("t4"));
+    });
 }
 
 /// The server does not say which messages were there: off the whole conversation. One with

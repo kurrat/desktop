@@ -39,6 +39,14 @@ pub(super) enum MoveTarget {
     Spam,
 }
 
+/// What a move into a label leaves behind: the inbox, one folder or label, or nothing
+/// (`say`: tell the user it was only labelled).
+enum MoveFrom {
+    Inbox,
+    Folder(String),
+    Nowhere { say: bool },
+}
+
 impl Nimbra {
     /// Changes the label list, keeping the open label mailbox pointing at the same label.
     fn change_labels(
@@ -2689,8 +2697,14 @@ impl Nimbra {
                 // Out of the open folder or label too, as Gmail's Move to does: the rows
                 // leave it at once, as out of the inbox. A tag stays on.
                 let from = self.open_label_left(&account, &label_id);
-                if leaves || self.open_label(&account).is_some() {
-                    self.move_targets(&label_id, &account, leaves, from, false, cx);
+                if leaves {
+                    self.move_targets(&label_id, &account, MoveFrom::Inbox, true, cx);
+                } else if self.open_label(&account).is_some() {
+                    let out = match from {
+                        Some(from) => MoveFrom::Folder(from),
+                        None => MoveFrom::Nowhere { say: false },
+                    };
+                    self.move_targets(&label_id, &account, out, true, cx);
                 } else {
                     self.move_found(&label_id, &account, cx);
                 }
@@ -2712,7 +2726,13 @@ impl Nimbra {
             View::Search | View::Starred | View::Done | View::AllMail | View::Important
         );
         if !found {
-            self.move_targets(label_id, account, false, None, false, cx);
+            self.move_targets(
+                label_id,
+                account,
+                MoveFrom::Nowhere { say: false },
+                true,
+                cx,
+            );
             return;
         }
         let labels = self.labels_of(account);
@@ -2721,6 +2741,9 @@ impl Nimbra {
             .any(|l| l.id == label_id && !keyboard::is_tag(l));
         let folders = folder && self.has_folders(account);
         let all = self.targets();
+        if all.is_empty() {
+            return;
+        }
         let mut inbox = Vec::new();
         let mut filed: Vec<(String, Vec<usize>)> = Vec::new();
         let mut others = Vec::new();
@@ -2745,47 +2768,40 @@ impl Nimbra {
                 others.push(row);
             }
         }
-        let mut groups: Vec<(bool, Option<String>, Vec<usize>)> = Vec::new();
+        let mut groups: Vec<(MoveFrom, Vec<usize>)> = Vec::new();
         if !inbox.is_empty() {
-            groups.push((true, None, inbox));
+            groups.push((MoveFrom::Inbox, inbox));
         }
         groups.extend(
             filed
                 .into_iter()
-                .map(|(from, rows)| (false, Some(from), rows)),
+                .map(|(from, rows)| (MoveFrom::Folder(from), rows)),
         );
         if !others.is_empty() {
-            groups.push((false, None, others));
+            let say = groups.is_empty();
+            groups.push((MoveFrom::Nowhere { say }, others));
         }
         // All in one kind of place, as mostly: moved as from that place's own list.
-        if let [(leaves, from, rows)] = groups.as_slice()
-            && *rows == all
+        if groups.len() == 1
+            && let Some((from, _)) = groups.pop()
         {
-            self.move_targets(label_id, account, *leaves, from.clone(), true, cx);
+            self.move_targets(label_id, account, from, true, cx);
             return;
         }
         // Each kind by itself, as the rows a menu acts on beside what is picked
-        // (`targets_for`): what is picked stays so until all are through.
+        // (`targets_for`): selection, picked rows, Undo pill and view updates wait until all
+        // parts are through.
         let meant = self.targets_for.take();
         let before = self.history_groups.len();
         let mut moved = Vec::new();
-        for (leaves, from, rows) in groups {
-            if leaves || from.is_some() {
+        for (from, rows) in groups {
+            if !matches!(from, MoveFrom::Nowhere { .. }) {
                 moved.extend(rows.iter().copied());
             }
             self.targets_for = Some(rows);
-            self.move_targets(label_id, account, leaves, from, true, cx);
+            self.move_targets(label_id, account, from, false, cx);
         }
         self.targets_for = meant;
-        if self.targets_for.is_none() {
-            self.picked.clear();
-            if self.done.get(self.selected) == Some(&true) {
-                self.select_first();
-                self.after_removed(cx);
-            }
-        } else {
-            self.group_removed(&moved, cx);
-        }
         // One Undo for all of them, as they were moved in one go.
         let before = before.min(self.history_groups.len());
         let taken: usize = self.history_groups.drain(before..).sum();
@@ -2793,32 +2809,41 @@ impl Nimbra {
             self.history_groups.push(taken);
         }
         if !moved.is_empty() {
-            let labels = self.labels_of(account).iter();
-            let name = labels
-                .filter(|l| l.id == label_id)
+            if self.acts_on_group() {
+                self.group_removed(&moved, cx);
+            } else {
+                self.picked.clear();
+                self.select_first();
+                self.after_removed(cx);
+            }
+            let name = self
+                .labels_of(account)
+                .iter()
+                .find(|l| l.id == label_id)
                 .map(|l| l.name.clone())
-                .next()
                 .unwrap_or_default();
             self.offer_undo(moved_pill(&name, moved.len()), cx);
         }
         cx.notify();
     }
 
-    /// Moves the targets, all of `account`, into its label `label_id`: out of the inbox
-    /// where they `leaves` it, or out of the folder or label `from`. With neither they get
-    /// the label and stay, which `say` has said.
+    /// Moves the targets, all of `account`, into its label `label_id`, leaving `from`.
+    /// With `settle` false (one part of a split move in `move_found`), selection, picked
+    /// rows, Undo pill and view updates wait for the caller to finish once all parts run.
     fn move_targets(
         &mut self,
         label_id: &str,
         account: &str,
-        leaves: bool,
-        from: Option<String>,
-        say: bool,
+        from: MoveFrom,
+        settle: bool,
         cx: &mut Context<Self>,
     ) {
         let (label_id, account) = (label_id.to_string(), account.to_string());
         let aside = self.aside();
         let rows = self.targets();
+        if rows.is_empty() {
+            return;
+        }
         let threads: Vec<String> = rows
             .iter()
             .filter_map(|&row| self.mails[row].id.clone())
@@ -2843,53 +2868,80 @@ impl Nimbra {
             self.moved_part.remove(&(thread.clone(), account.clone()));
         }
         let outer = self.tick_after.take();
-        self.tick_after = if leaves || from.is_some() {
+        self.tick_after = if !matches!(from, MoveFrom::Nowhere { .. }) {
             self.filed_before(&account, partly, &label_id, outer.clone(), cx)
         } else {
             None
         }
         .or(outer.clone());
-        self.move_out_of = from.clone().filter(|_| !leaves);
-        let stays = say && !leaves && from.is_none();
+        self.move_out_of = match &from {
+            MoveFrom::Folder(folder) => Some(folder.clone()),
+            _ => None,
+        };
+        let stays = matches!(from, MoveFrom::Nowhere { say: true });
         let after = self.labelled(label_id.clone(), stays, cx);
         self.move_out_of = None;
         self.tick_after = outer;
-        if let Some(from) = from.filter(|_| !leaves) {
-            let shown = aside == Some(self.selected);
-            for (&row, thread) in rows.iter().zip(&threads) {
-                self.lift_row(row, mail::Change::Archive);
-                let key = (thread.clone(), account.clone());
-                self.moved.insert(key.clone(), label_id.clone());
-                self.left_folder.insert(key, from.clone());
-            }
-            self.history_groups
-                .truncate(self.history_groups.len() - rows.len());
-            self.history_groups.push(rows.len());
-            match aside {
-                Some(_) if shown => self.load_selected(cx),
-                Some(_) => {}
-                None if self.acts_on_group() => self.group_removed(&rows, cx),
-                None => {
-                    self.picked.clear();
-                    self.after_removed(cx);
+        match from {
+            MoveFrom::Folder(from) => {
+                for thread in threads {
+                    let key = (thread, account.clone());
+                    self.moved.insert(key.clone(), label_id.clone());
+                    self.left_folder.insert(key, from.clone());
                 }
+                if !settle {
+                    self.lift_rows(&rows, mail::Change::Archive);
+                    return;
+                }
+                match aside {
+                    Some(row) => {
+                        let shown = row == self.selected;
+                        self.lift_row(row, mail::Change::Archive);
+                        if shown {
+                            self.load_selected(cx);
+                        }
+                    }
+                    None if self.acts_on_group() => {
+                        self.lift_rows(&rows, mail::Change::Archive);
+                        self.group_removed(&rows, cx);
+                    }
+                    None if self.acts_on_many() => {
+                        self.lift_rows(&rows, mail::Change::Archive);
+                        self.picked.clear();
+                        self.select_first();
+                        self.after_removed(cx);
+                    }
+                    None => {
+                        self.lift_row(rows[0], mail::Change::Archive);
+                        self.picked.clear();
+                        self.after_removed(cx);
+                    }
+                }
+                self.offer_undo(moved_pill(&name, rows.len()), cx);
+                cx.notify();
             }
-            self.offer_undo(moved_pill(&name, rows.len()), cx);
-            cx.notify();
-        } else if leaves {
-            for thread in threads {
-                self.moved
-                    .insert((thread, account.clone()), label_id.clone());
+            MoveFrom::Inbox => {
+                for thread in threads {
+                    self.moved
+                        .insert((thread, account.clone()), label_id.clone());
+                }
+                // In the queue as the move it is, not as Done.
+                self.jobs.naming = Some(super::queue::Kind::Move {
+                    label: label_id.clone(),
+                    name,
+                });
+                self.gather_after(Some(after), cx, move |this, cx| {
+                    if !settle {
+                        this.take_out_rows(&rows, mail::Change::Archive, true, cx);
+                    } else {
+                        match aside {
+                            Some(row) => this.remove_thread(row, mail::Change::Archive, cx),
+                            None => this.remove_selected(mail::Change::Archive, cx),
+                        }
+                    }
+                });
             }
-            // In the queue as the move it is, not as Done.
-            self.jobs.naming = Some(super::queue::Kind::Move {
-                label: label_id.clone(),
-                name,
-            });
-            self.gather_after(Some(after), cx, move |this, cx| match aside {
-                Some(row) => this.remove_thread(row, mail::Change::Archive, cx),
-                None => this.remove_selected(mail::Change::Archive, cx),
-            });
+            MoveFrom::Nowhere { .. } => {}
         }
     }
 
@@ -3382,7 +3434,13 @@ impl Nimbra {
         let (left, off) = match &client {
             Some(client) if client.folders_only() => {
                 let labels = self.labels_of(self.account_of(mail));
-                (folders_left(labels, &mail.labels, &label_id), Vec::new())
+                let mut left = folders_left(labels, &mail.labels, &label_id);
+                if let Some(out) = &self.move_out_of
+                    && !left.contains(out)
+                {
+                    left.push(out.clone());
+                }
+                (left, Vec::new())
             }
             _ => {
                 let off: Vec<String> = self.move_out_of.iter().cloned().collect();

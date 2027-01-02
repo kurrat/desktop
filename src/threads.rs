@@ -506,24 +506,22 @@ impl Nimbra {
         self.remove_picked_with(change, true, cx);
     }
 
-    fn remove_picked_with(
+    /// Takes `targets` off the list and sends `change` for each, without moving the
+    /// selection, clearing what is picked, or offering Undo (the caller finishes those).
+    pub(super) fn take_out_rows(
         &mut self,
+        targets: &[usize],
         change: mail::Change,
         sync_duplicates: bool,
         cx: &mut Context<Self>,
     ) {
-        let targets = self.targets();
         if targets.is_empty() {
             return;
         }
-        let unblocks = change == mail::Change::Unarchive
-            && targets
-                .iter()
-                .any(|&index| self.blocked_to_leave(index).is_some());
         self.put_quick_behind();
         // Sent together, a batch at a time, not a request each (`gather`).
         self.gather(cx, |this, cx| {
-            for &index in &targets {
+            for &index in targets {
                 this.recount(index, change);
                 this.done[index] = true;
                 this.history.push(index);
@@ -542,6 +540,23 @@ impl Nimbra {
         self.history_groups.push(targets.len());
         self.undo_in_place = None;
         self.undo_nested = None;
+    }
+
+    fn remove_picked_with(
+        &mut self,
+        change: mail::Change,
+        sync_duplicates: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let targets = self.targets();
+        if targets.is_empty() {
+            return;
+        }
+        let unblocks = change == mail::Change::Unarchive
+            && targets
+                .iter()
+                .any(|&index| self.blocked_to_leave(index).is_some());
+        self.take_out_rows(&targets, change, sync_duplicates, cx);
         if self.acts_on_group() {
             self.group_removed(&targets, cx);
         } else {
@@ -2584,6 +2599,25 @@ impl Nimbra {
         if let Some(key) = self.undo_key(index) {
             self.removed_by.insert(key, change);
         }
+    }
+
+    /// Takes `rows` off the list for Undo without recounting, moving the selection, or
+    /// changing what is picked (the caller finishes those).
+    pub(super) fn lift_rows(&mut self, rows: &[usize], change: mail::Change) {
+        if rows.is_empty() {
+            return;
+        }
+        self.put_quick_behind();
+        for &index in rows {
+            self.done[index] = true;
+            self.history.push(index);
+            if let Some(key) = self.undo_key(index) {
+                self.removed_by.insert(key, change);
+            }
+        }
+        self.history_groups.push(rows.len());
+        self.undo_in_place = None;
+        self.undo_nested = None;
     }
 
     /// Row `index` off the list, the next one selected in its place.
