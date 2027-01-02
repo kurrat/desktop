@@ -8310,14 +8310,16 @@ impl SettingsWindow {
     fn mailbox_dialog(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pick = self.confirm_mailbox.as_ref()?;
         let folder = pick.name.as_str();
-        let (title, action) = if pick.role == nimbra_core::mail::Role::Spam {
+        let (title, detail, action) = if pick.role == nimbra_core::mail::Role::Spam {
             (
                 t!("settings-mailbox-spam-title", folder = folder),
+                t!("settings-mailbox-spam-emptied"),
                 t!("settings-mailbox-use-spam"),
             )
         } else {
             (
                 t!("settings-mailbox-trash-title", folder = folder),
+                t!("settings-mailbox-trash-emptied"),
                 t!("settings-mailbox-use-trash"),
             )
         };
@@ -8326,7 +8328,7 @@ impl SettingsWindow {
             Question {
                 id: "mailbox",
                 title,
-                detail: Some(t!("settings-mailbox-emptied")),
+                detail: Some(detail),
                 warnings: Vec::new(),
                 confirm: action,
                 on_cancel: Self::cancel_mailbox,
