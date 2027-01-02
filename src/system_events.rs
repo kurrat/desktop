@@ -524,6 +524,11 @@ impl Nimbra {
         crate::notify::refresh_settings();
         self.update_badge();
         self.apply_theme(cx);
+        // One reader for the whole process: in the tests it would be the first app's, woken on
+        // another test's thread once its own had ended. They call `on_system_event`.
+        if cfg!(test) {
+            return;
+        }
         let Some(mut events) = crate::integration::take_events() else {
             return;
         };
