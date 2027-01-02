@@ -1071,6 +1071,8 @@ struct Source {
     fallback_all: Vec<String>,
     /// The account the message is in (All inboxes): the reply goes out from it.
     account: Option<String>,
+    /// Other accounts and threads with this message in a combined row.
+    copies: Vec<(String, String)>,
     /// The conversation it is in, marked done once the answer is sent when Settings says
     /// so (`done_after_answer`).
     thread: Option<String>,
@@ -1096,6 +1098,27 @@ impl Source {
         )
     }
 
+    /// All combined copies have the latest message. An earlier one may be in only
+    /// part of the conversations.
+    fn copies(mail: &Mail, earlier: Option<&str>) -> Vec<(String, String)> {
+        mail.duplicates
+            .iter()
+            .filter_map(|copy| {
+                if let Some(id) = earlier {
+                    let id = crate::dedup::dedup_message_id(id)?;
+                    if !copy
+                        .all_message_ids()
+                        .iter()
+                        .any(|other| crate::dedup::dedup_message_id(other).as_ref() == Some(&id))
+                    {
+                        return None;
+                    }
+                }
+                Some((copy.account.clone()?, copy.id.clone()?))
+            })
+            .collect()
+    }
+
     /// The latest message of a thread.
     fn latest(mail: &Mail) -> Self {
         Source {
@@ -1108,6 +1131,7 @@ impl Source {
             fallback_to: mail.reply.as_ref().map(|(address, _)| address.clone()),
             fallback_all: mail.reply_all.clone(),
             account: mail.account.clone(),
+            copies: Self::copies(mail, None),
             thread: mail.id.clone(),
             nth: mail.earlier.len(),
             loaded: mail.loaded,
@@ -1136,6 +1160,7 @@ impl Source {
             fallback_to: None,
             fallback_all: Vec::new(),
             account: mail.account.clone(),
+            copies: Self::copies(mail, Some(&earlier.header.message_id)),
             thread: mail.id.clone(),
             nth: mail.earlier.len() - 1 - k,
             loaded: mail.loaded,
@@ -5133,51 +5158,24 @@ impl Nimbra {
             .collect()
     }
 
-    /// Picks the best account to reply from for a grouped row: prefers an account whose
-    /// email directly appears in `To:` (then `delivered_to`), falling back to primary.
-    pub(super) fn preferred_reply_account(
-        &self,
-        mail: &Mail,
-        header: &crate::data::Header,
-    ) -> Option<String> {
-        if mail.duplicates.is_empty() {
-            return mail.account.clone();
+    /// The copy to answer in a combined row. Match all its accounts' addresses in the
+    /// same order as for a single account, keeping the thread id with its account.
+    fn preferred_reply_copy(&self, source: &Source) -> Option<(String, String)> {
+        if source.copies.is_empty() {
+            return None;
         }
-        let account_email = |id: &str| {
-            self.settings
-                .accounts
-                .iter()
-                .find(|a| a.id == id)
-                .map(|a| a.email.to_ascii_lowercase())
-        };
-        let to_addrs: HashSet<String> = header
-            .to
+        let primary = source.account.as_deref().unwrap_or(&self.account_id);
+        let others = source
+            .copies
             .iter()
-            .map(|p| p.address.trim().to_ascii_lowercase())
-            .filter(|a| !a.is_empty())
-            .collect();
-        let delivered_addrs: HashSet<String> = header
-            .delivered_to
-            .iter()
-            .map(|a| a.trim().to_ascii_lowercase())
-            .filter(|a| !a.is_empty())
-            .collect();
-        let copies: Vec<&Mail> = std::iter::once(mail)
-            .chain(mail.duplicates.iter())
-            .collect();
-        for copy in &copies {
-            let id = self.account_of(copy);
-            if account_email(id).is_some_and(|addr| to_addrs.contains(&addr)) {
-                return Some(id.to_string());
-            }
-        }
-        for copy in &copies {
-            let id = self.account_of(copy);
-            if account_email(id).is_some_and(|addr| delivered_addrs.contains(&addr)) {
-                return Some(id.to_string());
-            }
-        }
-        mail.account.clone()
+            .map(|(id, thread)| (id.as_str(), thread.as_str()));
+        let mut accounts = std::iter::once((primary, source.thread.as_deref()?))
+            .chain(others)
+            .filter_map(|(id, thread)| Some((self.account_ref(id)?, thread)));
+        let addresses: Vec<_> = accounts.clone().flat_map(|(a, _)| a.addresses()).collect();
+        let address = nimbra_core::composing::sent_to(&source.header, &addresses)?;
+        let (account, thread) = accounts.find(|(account, _)| account.owns(&address))?;
+        Some((account.id.clone(), thread.to_string()))
     }
 
     /// The other accounts with a copy of `mail`, by address, or `None` when it has none.
